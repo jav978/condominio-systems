@@ -17,6 +17,7 @@ export const ADMIN_NAV_ITEMS: NavItemDef[] = [
   { label: 'Personas (CRM)', to: '/app/personas', icon: 'lucide:users', roles: ['SUPER_ADMIN', 'ADMIN', 'STAFF'] },
   { label: 'Avisos', to: '/app/avisos', icon: 'lucide:megaphone', roles: ['SUPER_ADMIN', 'ADMIN', 'BOARD', 'STAFF'] },
   { label: 'Reportes', to: '/app/reportes', icon: 'lucide:bar-chart-3', roles: ['SUPER_ADMIN', 'ADMIN', 'BOARD'] },
+  { label: 'Auditoría', to: '/app/auditoria', icon: 'lucide:shield-check', roles: ['SUPER_ADMIN', 'ADMIN', 'BOARD'] },
   { label: 'Configuración', to: '/app/configuracion', icon: 'lucide:settings', roles: ['SUPER_ADMIN', 'ADMIN'] },
 ];
 

@@ -2,6 +2,8 @@
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
 const api = useApi();
+const auth = useAuthStore();
+const isAdmin = computed(() => ['SUPER_ADMIN', 'ADMIN'].includes(auth.activeRole));
 const items = ref<any[]>([]);
 const title = ref('');
 const body = ref('');
@@ -35,7 +37,8 @@ onMounted(load);
     </div>
 
     <form
-      class="rounded-md bg-surface-lowest dark:bg-surface-container border border-outline-variant p-4 space-y-3"
+      v-if="isAdmin"
+      class="rounded-xl bg-surface-lowest border border-outline-variant p-4 space-y-3"
       @submit.prevent="publish"
     >
       <input v-model="title" placeholder="Título del aviso" required class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />

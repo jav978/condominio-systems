@@ -4,6 +4,7 @@ import { ADMIN_NAV_ITEMS } from '~/utils/rbac';
 const auth = useAuthStore();
 const toast = useToastStore();
 const condoMenuOpen = ref(false);
+const isAdmin = computed(() => ['SUPER_ADMIN', 'ADMIN'].includes(auth.activeRole));
 const route = useRoute();
 const { colorMode, toggleTheme } = useThemeToggle();
 
@@ -214,7 +215,7 @@ async function handleLogout() {
 
       <!-- Enlaces secundarios y perfil de usuario -->
       <div class="p-2.5 border-t border-outline-variant space-y-2">
-        <div v-if="!sidebarCollapsed" class="space-y-0.5 pb-1">
+        <div v-if="!sidebarCollapsed && isAdmin" class="space-y-0.5 pb-1">
           <NuxtLink
             to="/app/configuracion"
             class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-on-surface-variant hover:bg-surface-container/70 hover:text-on-surface"
@@ -293,6 +294,7 @@ async function handleLogout() {
           </button>
 
           <NuxtLink
+            v-if="isAdmin"
             to="/app/bandeja"
             class="relative p-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors"
             title="Bandeja y notificaciones"
@@ -304,8 +306,8 @@ async function handleLogout() {
             />
           </NuxtLink>
 
-          <!-- Botón circular verde '+' de acción rápida -->
-          <div class="relative">
+          <!-- Botón verde '+ Nuevo' solo para Administrador -->
+          <div v-if="isAdmin" class="relative">
             <button
               type="button"
               class="h-8 px-2.5 rounded-full bg-primary text-primary-on hover:opacity-90 inline-flex items-center gap-1 text-xs font-semibold shadow-sm transition-opacity"
@@ -354,9 +356,21 @@ async function handleLogout() {
         </div>
       </header>
 
-      <main :key="auth.activeCondominiumId" class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
+      <main v-if="auth.isAuthenticated" :key="auth.activeCondominiumId" class="flex-1 p-4 lg:p-6 max-w-[1440px] w-full mx-auto">
         <slot />
       </main>
+
+      <footer class="border-t border-outline-variant px-6 py-3 text-[11px] text-on-surface-variant flex flex-wrap items-center justify-between gap-2">
+        <div>
+          © {{ new Date().getFullYear() }} <strong class="text-on-surface">CondominioSystems</strong> · Todos los derechos reservados.
+        </div>
+        <div class="flex items-center gap-3">
+          <a href="https://github.com/jav978/condominio-systems" target="_blank" rel="noopener" class="inline-flex items-center gap-1 hover:text-primary transition-colors">
+            <Icon name="lucide:github" class="w-3.5 h-3.5" />
+            <span>github.com/jav978</span>
+          </a>
+        </div>
+      </footer>
     </div>
 
     <!-- Modal de Búsqueda Rápida (⌘ K) -->

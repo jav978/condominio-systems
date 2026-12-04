@@ -32,3 +32,4 @@ Thumbs.db
 # Local data
 docker/data/
 *.tsbuildinfo
+.astro/

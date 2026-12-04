@@ -26,12 +26,22 @@ const dashboard = ref<{
   }>;
 } | null>(null);
 
+const delinquencyKpis = ref<{
+  totalUnits: number;
+  delinquentUnitsCount: number;
+  delinquencyRatePct: number;
+  totalReceivableUsd: string;
+  totalOverdueUsd: string;
+  bucketCounts: { CURRENT: number; '1_30': number; '31_60': number; '61_90': number; '90_PLUS': number };
+} | null>(null);
+
 async function load() {
   loading.value = true;
   try {
-    const [dash, rates] = await Promise.allSettled([
+    const [dash, rates, delinq] = await Promise.allSettled([
       api.request<any>('/dashboard'),
       api.request<any>('/exchange-rates'),
+      api.request<any>('/delinquency'),
     ]);
     if (dash.status === 'fulfilled') {
       dashboard.value = dash.value;
@@ -39,6 +49,9 @@ async function load() {
     }
     if (rates.status === 'fulfilled' && rates.value?.usdVes) {
       bcvRate.value = Number(rates.value.usdVes);
+    }
+    if (delinq.status === 'fulfilled' && delinq.value?.kpis) {
+      delinquencyKpis.value = delinq.value.kpis;
     }
   } finally {
     loading.value = false;
@@ -50,14 +63,56 @@ const overdueUsd = computed(() => Number(dashboard.value?.kpis.total_overdue ?? 
 const collectedVes = computed(() => (collectedUsd.value * (bcvRate.value || 41.5)).toFixed(2));
 const overdueVes = computed(() => (overdueUsd.value * (bcvRate.value || 41.5)).toFixed(2));
 
-const avgCollectionPct = computed(() => {
+const avgCollectionNum = computed(() => {
   const list = dashboard.value?.recentPeriods ?? [];
-  if (!list.length) return '0%';
+  if (!list.length) return 0;
   const avg = list.reduce((a, p) => a + Number(p.collection_pct || 0), 0) / list.length;
-  return `${avg.toFixed(0)}%`;
+  return Math.min(100, Math.max(0, Math.round(avg)));
 });
 
-// Datos para la gráfica de área suave estilo Nuxt UI Pro
+const delinquencyRateNum = computed(() => {
+  if (delinquencyKpis.value) return Math.round(delinquencyKpis.value.delinquencyRatePct || 0);
+  const total = collectedUsd.value + overdueUsd.value;
+  return total > 0 ? Math.round((overdueUsd.value / total) * 100) : 0;
+});
+
+const pendingDocsNum = computed(() => Number(dashboard.value?.kpis.pending_documents ?? 0));
+const pendingPaysNum = computed(() => Number(dashboard.value?.kpis.pending_payments ?? 0));
+
+// Helper para mini-donuts SVG en las 4 tarjetas KPI (r = 22, C = 138.23)
+const RING_C = 2 * Math.PI * 22;
+function ringDash(pct: number) {
+  const clamped = Math.min(100, Math.max(0, pct));
+  return `${(clamped / 100) * RING_C} ${RING_C}`;
+}
+
+// Datos para el Gráfico de Torta (Donut) de Distribución de Cartera
+const pieSegments = computed(() => {
+  const b = delinquencyKpis.value?.bucketCounts ?? { CURRENT: 1, '1_30': 0, '31_60': 0, '61_90': 0, '90_PLUS': 0 };
+  const items = [
+    { label: 'Al día', count: b.CURRENT, color: '#00C16A' },
+    { label: '1–30 días', count: b['1_30'], color: '#F59E0B' },
+    { label: '31–60 días', count: b['31_60'], color: '#F97316' },
+    { label: '+60 días', count: (b['61_90'] || 0) + (b['90_PLUS'] || 0), color: '#DC2626' },
+  ];
+  const total = items.reduce((acc, i) => acc + i.count, 0) || 1;
+  const C = 2 * Math.PI * 52;
+  let offset = 0;
+  return items.map((item) => {
+    const pct = (item.count / total) * 100;
+    const len = (item.count / total) * C;
+    const seg = {
+      ...item,
+      pct: Math.round(pct),
+      dasharray: `${len} ${C}`,
+      dashoffset: -offset,
+    };
+    offset += len;
+    return seg;
+  });
+});
+
+// Datos para la gráfica de área suave
 const chartPoints = computed(() => {
   const periods = [...(dashboard.value?.recentPeriods ?? [])].reverse();
   if (periods.length >= 2) {
@@ -66,7 +121,6 @@ const chartPoints = computed(() => {
       value: Number(p.total_collected || p.total_charged || 0),
     }));
   }
-  // Curva de referencia si solo hay 0-1 períodos emitidos aún
   const base = Math.max(collectedUsd.value, 572.09);
   return [
     { label: 'May', value: base * 0.72 },
@@ -81,19 +135,17 @@ const chartPoints = computed(() => {
 const svgChart = computed(() => {
   const pts = chartPoints.value;
   const w = 900;
-  const h = 240;
+  const h = 230;
   const padX = 16;
-  const padY = 24;
+  const padY = 22;
   const maxVal = Math.max(...pts.map((p) => p.value), 1) * 1.15;
-  const minVal = 0;
 
   const coords = pts.map((p, idx) => {
     const x = padX + (idx / Math.max(pts.length - 1, 1)) * (w - padX * 2);
-    const y = h - padY - ((p.value - minVal) / (maxVal - minVal)) * (h - padY * 2);
+    const y = h - padY - (p.value / maxVal) * (h - padY * 2);
     return { x, y, label: p.label, value: p.value };
   });
 
-  // Curva suave (Catmull-Rom / cubic bezier aproximado)
   let linePath = `M ${coords[0]!.x} ${coords[0]!.y}`;
   for (let i = 0; i < coords.length - 1; i++) {
     const p0 = coords[i]!;
@@ -111,7 +163,7 @@ onMounted(load);
 
 <template>
   <div class="space-y-6">
-    <!-- Barra de filtros superior estilo Nuxt UI Pro -->
+    <!-- Barra de filtros superior -->
     <div class="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-outline-variant">
       <div class="flex flex-wrap items-center gap-3">
         <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-lowest text-xs font-medium text-on-surface">
@@ -151,173 +203,241 @@ onMounted(load);
       </div>
     </div>
 
-    <!-- Franja unificada de 4 KPIs (exacta al diseño de referencia) -->
+    <!-- Franja unificada de 4 KPIs CON MINI-GRÁFICOS ESTADÍSTICOS DINÁMICOS -->
     <section
       class="rounded-xl bg-surface-lowest border border-outline-variant grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-outline-variant overflow-hidden"
     >
-      <div class="p-5 space-y-3">
-        <div class="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-          <Icon name="lucide:circle-dollar-sign" class="w-4 h-4" />
-        </div>
-        <div>
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
-            Recaudado del mes
+      <!-- KPI 1: Recaudado + Mini Donut Cobranza -->
+      <div class="p-5 flex items-center justify-between gap-3">
+        <div class="space-y-2 min-w-0">
+          <div class="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+            <Icon name="lucide:circle-dollar-sign" class="w-4 h-4" />
           </div>
-          <div class="mt-1.5 flex items-baseline gap-2 flex-wrap">
-            <span class="text-2xl font-bold tabular-money text-on-surface">
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+              Recaudado del mes
+            </div>
+            <div class="mt-1 text-xl font-bold tabular-money text-on-surface">
               US$ {{ dashboard?.kpis.month_collected ?? '0.00' }}
-            </span>
-            <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-primary/10 text-primary">
-              {{ avgCollectionPct }}
-            </span>
+            </div>
+            <div class="text-[11px] font-mono text-on-surface-variant">Bs. {{ collectedVes }}</div>
           </div>
-          <div class="mt-1 text-[11px] font-mono text-on-surface-variant">
-            Bs. {{ collectedVes }} (BCV)
-          </div>
+        </div>
+        <div class="relative h-16 w-16 shrink-0 flex items-center justify-center" title="Porcentaje promedio de cobranza">
+          <svg class="h-16 w-16 -rotate-90" viewBox="0 0 56 56">
+            <circle cx="28" cy="28" r="22" fill="none" stroke="currentColor" class="text-outline-variant/50" stroke-width="5" />
+            <circle cx="28" cy="28" r="22" fill="none" stroke="#00C16A" stroke-width="5" stroke-linecap="round" :stroke-dasharray="ringDash(avgCollectionNum)" />
+          </svg>
+          <span class="absolute text-xs font-mono font-bold text-primary">{{ avgCollectionNum }}%</span>
         </div>
       </div>
 
-      <div class="p-5 space-y-3">
-        <div class="h-9 w-9 rounded-full bg-danger-container text-danger flex items-center justify-center">
-          <Icon name="lucide:clock-alert" class="w-4 h-4" />
-        </div>
-        <div>
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
-            Morosidad total
+      <!-- KPI 2: Morosidad + Mini Donut Índice de Mora -->
+      <div class="p-5 flex items-center justify-between gap-3">
+        <div class="space-y-2 min-w-0">
+          <div class="h-8 w-8 rounded-full bg-danger-container text-danger flex items-center justify-center">
+            <Icon name="lucide:clock-alert" class="w-4 h-4" />
           </div>
-          <div class="mt-1.5 flex items-baseline gap-2 flex-wrap">
-            <span class="text-2xl font-bold tabular-money text-on-surface">
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+              Morosidad total
+            </div>
+            <div class="mt-1 text-xl font-bold tabular-money text-on-surface">
               US$ {{ dashboard?.kpis.total_overdue ?? '0.00' }}
-            </span>
-            <span
-              v-if="overdueUsd > 0"
-              class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-danger-container text-danger-on-container"
-            >
-              Vencido
-            </span>
-            <span
-              v-else
-              class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-primary/10 text-primary"
-            >
-              Al día
-            </span>
+            </div>
+            <div class="text-[11px] font-mono text-on-surface-variant">Bs. {{ overdueVes }}</div>
           </div>
-          <div class="mt-1 text-[11px] font-mono text-on-surface-variant">
-            Bs. {{ overdueVes }} (BCV)
-          </div>
+        </div>
+        <div class="relative h-16 w-16 shrink-0 flex items-center justify-center" title="Índice de morosidad del condominio">
+          <svg class="h-16 w-16 -rotate-90" viewBox="0 0 56 56">
+            <circle cx="28" cy="28" r="22" fill="none" stroke="currentColor" class="text-outline-variant/50" stroke-width="5" />
+            <circle cx="28" cy="28" r="22" fill="none" stroke="#DC2626" stroke-width="5" stroke-linecap="round" :stroke-dasharray="ringDash(delinquencyRateNum)" />
+          </svg>
+          <span class="absolute text-xs font-mono font-bold text-danger">{{ delinquencyRateNum }}%</span>
         </div>
       </div>
 
-      <div class="p-5 space-y-3">
-        <div class="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-          <Icon name="lucide:inbox" class="w-4 h-4" />
-        </div>
-        <div>
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
-            Docs. por revisar
+      <!-- KPI 3: Documentos por revisar + Mini Barras -->
+      <div class="p-5 flex items-center justify-between gap-3">
+        <div class="space-y-2 min-w-0">
+          <div class="h-8 w-8 rounded-full bg-warning-container text-warning flex items-center justify-center">
+            <Icon name="lucide:inbox" class="w-4 h-4" />
           </div>
-          <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-2xl font-bold font-display text-on-surface">
-              {{ dashboard?.kpis.pending_documents ?? 0 }}
-            </span>
-            <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-warning-container text-warning-on-container">
-              Bandeja
-            </span>
-          </div>
-          <div class="mt-1 text-[11px] text-on-surface-variant">Facturas Excel/PDF entrantes</div>
-        </div>
-      </div>
-
-      <div class="p-5 space-y-3">
-        <div class="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">
-          <Icon name="lucide:check-circle-2" class="w-4 h-4" />
-        </div>
-        <div>
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
-            Pagos por verificar
-          </div>
-          <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-2xl font-bold font-display text-on-surface">
-              {{ dashboard?.kpis.pending_payments ?? 0 }}
-            </span>
-            <span class="px-1.5 py-0.5 rounded text-[11px] font-semibold bg-primary/10 text-primary">
-              FIFO
-            </span>
-          </div>
-          <div class="mt-1 text-[11px] text-on-surface-variant">Pendientes de conciliación</div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Tarjeta de Gráfica de Área (Recaudación) -->
-    <section class="rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4">
-      <div class="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
-            Recaudación acumulada ({{ granularity }})
-          </div>
-          <div class="mt-1 flex items-baseline gap-3 flex-wrap">
-            <span class="text-3xl font-bold tracking-tight tabular-money text-on-surface">
-              US$ {{ dashboard?.kpis.month_collected ?? '0.00' }}
-            </span>
-            <span class="text-xs font-mono text-on-surface-variant">
-              ≈ Bs. {{ collectedVes }} a tasa BCV
-            </span>
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+              Docs. por revisar
+            </div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-xl font-bold font-display text-on-surface">{{ pendingDocsNum }}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-warning-container text-warning-on-container">Bandeja</span>
+            </div>
+            <div class="text-[11px] text-on-surface-variant">Excel / PDF entrantes</div>
           </div>
         </div>
-        <UiAppButton variant="ghost" size="sm" @click="load">
-          <span class="inline-flex items-center gap-1.5">
-            <Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
-            <span>Actualizar</span>
-          </span>
-        </UiAppButton>
-      </div>
-
-      <div class="w-full overflow-hidden">
-        <svg :viewBox="`0 0 ${svgChart.w} ${svgChart.h}`" class="w-full h-56" preserveAspectRatio="none">
-          <defs>
-            <linearGradient id="condoAreaFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#00C16A" stop-opacity="0.22" />
-              <stop offset="100%" stop-color="#00C16A" stop-opacity="0.01" />
-            </linearGradient>
-          </defs>
-          <!-- Líneas verticales sutiles -->
-          <line
-            v-for="(pt, idx) in svgChart.coords"
-            :key="`grid-${idx}`"
-            :x1="pt.x"
-            y1="0"
-            :x2="pt.x"
-            :y2="svgChart.h"
-            stroke="currentColor"
-            class="text-outline-variant/60"
-            stroke-width="1"
-          />
-          <path :d="svgChart.areaPath" fill="url(#condoAreaFill)" />
-          <path
-            :d="svgChart.linePath"
-            fill="none"
-            stroke="#00C16A"
-            stroke-width="2.5"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-          <circle
-            v-for="(pt, idx) in svgChart.coords"
-            :key="`dot-${idx}`"
-            :cx="pt.x"
-            :cy="pt.y"
-            r="3.5"
-            fill="#FFFFFF"
-            stroke="#00C16A"
-            stroke-width="2"
-          />
+        <svg class="h-14 w-16 shrink-0" viewBox="0 0 64 56" title="Actividad de bandeja">
+          <rect x="4" y="28" width="9" height="24" rx="3" fill="#E2E8F0" />
+          <rect x="18" y="18" width="9" height="34" rx="3" fill="#E2E8F0" />
+          <rect x="32" y="22" width="9" height="30" rx="3" fill="#FDE68A" />
+          <rect x="46" :y="pendingDocsNum > 0 ? 10 : 40" width="9" :height="pendingDocsNum > 0 ? 42 : 12" rx="3" fill="#D97706" />
         </svg>
-        <div class="flex justify-between px-2 pt-2 text-[11px] font-mono text-on-surface-variant">
-          <span v-for="(pt, idx) in svgChart.coords" :key="`lbl-${idx}`">{{ pt.label }}</span>
+      </div>
+
+      <!-- KPI 4: Pagos por verificar + Mini Progreso FIFO -->
+      <div class="p-5 flex items-center justify-between gap-3">
+        <div class="space-y-2 min-w-0">
+          <div class="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+            <Icon name="lucide:check-circle-2" class="w-4 h-4" />
+          </div>
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+              Pagos por verificar
+            </div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-xl font-bold font-display text-on-surface">{{ pendingPaysNum }}</span>
+              <span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-primary/10 text-primary">FIFO</span>
+            </div>
+            <div class="text-[11px] text-on-surface-variant">Pendientes de conciliación</div>
+          </div>
+        </div>
+        <div class="relative h-16 w-16 shrink-0 flex items-center justify-center" title="Cola de conciliación FIFO">
+          <svg class="h-16 w-16 -rotate-90" viewBox="0 0 56 56">
+            <circle cx="28" cy="28" r="22" fill="none" stroke="currentColor" class="text-outline-variant/50" stroke-width="5" />
+            <circle
+              cx="28"
+              cy="28"
+              r="22"
+              fill="none"
+              :stroke="pendingPaysNum > 0 ? '#0284C7' : '#00C16A'"
+              stroke-width="5"
+              stroke-linecap="round"
+              :stroke-dasharray="ringDash(pendingPaysNum > 0 ? Math.min(100, pendingPaysNum * 15) : 100)"
+            />
+          </svg>
+          <span class="absolute text-xs font-mono font-bold text-on-surface">{{ pendingPaysNum }}</span>
         </div>
       </div>
     </section>
+
+    <!-- Fila de Gráficos: Área de Recaudación (8 cols) + Torta de Cartera/Morosidad (4 cols) -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <section class="lg:col-span-8 rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4">
+        <div class="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+              Recaudación acumulada ({{ granularity }})
+            </div>
+            <div class="mt-1 flex items-baseline gap-3 flex-wrap">
+              <span class="text-3xl font-bold tracking-tight tabular-money text-on-surface">
+                US$ {{ dashboard?.kpis.month_collected ?? '0.00' }}
+              </span>
+              <span class="text-xs font-mono text-on-surface-variant">
+                ≈ Bs. {{ collectedVes }} a tasa BCV
+              </span>
+            </div>
+          </div>
+          <UiAppButton variant="ghost" size="sm" @click="load">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" />
+              <span>Actualizar</span>
+            </span>
+          </UiAppButton>
+        </div>
+
+        <div class="w-full overflow-hidden">
+          <svg :viewBox="`0 0 ${svgChart.w} ${svgChart.h}`" class="w-full h-52" preserveAspectRatio="none">
+            <defs>
+              <linearGradient id="condoAreaFill" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#00C16A" stop-opacity="0.22" />
+                <stop offset="100%" stop-color="#00C16A" stop-opacity="0.01" />
+              </linearGradient>
+            </defs>
+            <line
+              v-for="(pt, idx) in svgChart.coords"
+              :key="`grid-${idx}`"
+              :x1="pt.x"
+              y1="0"
+              :x2="pt.x"
+              :y2="svgChart.h"
+              stroke="currentColor"
+              class="text-outline-variant/60"
+              stroke-width="1"
+            />
+            <path :d="svgChart.areaPath" fill="url(#condoAreaFill)" />
+            <path
+              :d="svgChart.linePath"
+              fill="none"
+              stroke="#00C16A"
+              stroke-width="2.5"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+            <circle
+              v-for="(pt, idx) in svgChart.coords"
+              :key="`dot-${idx}`"
+              :cx="pt.x"
+              :cy="pt.y"
+              r="3.5"
+              fill="#FFFFFF"
+              stroke="#00C16A"
+              stroke-width="2"
+            />
+          </svg>
+          <div class="flex justify-between px-2 pt-2 text-[11px] font-mono text-on-surface-variant">
+            <span v-for="(pt, idx) in svgChart.coords" :key="`lbl-${idx}`">{{ pt.label }}</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Gráfico de Torta / Donut de Salud de Cartera -->
+      <section class="lg:col-span-4 rounded-xl bg-surface-lowest border border-outline-variant p-6 flex flex-col justify-between gap-4">
+        <div>
+          <div class="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+            Distribución de Cartera
+          </div>
+          <div class="text-sm font-semibold text-on-surface mt-0.5">
+            Unidades al día vs. tramos de mora
+          </div>
+        </div>
+
+        <div class="flex items-center justify-center py-1">
+          <div class="relative h-36 w-36 flex items-center justify-center">
+            <svg class="h-36 w-36 -rotate-90" viewBox="0 0 132 132">
+              <circle cx="66" cy="66" r="52" fill="none" stroke="currentColor" class="text-outline-variant/40" stroke-width="16" />
+              <circle
+                v-for="seg in pieSegments"
+                :key="seg.label"
+                cx="66"
+                cy="66"
+                r="52"
+                fill="none"
+                :stroke="seg.color"
+                stroke-width="16"
+                :stroke-dasharray="seg.dasharray"
+                :stroke-dashoffset="seg.dashoffset"
+              />
+            </svg>
+            <div class="absolute text-center">
+              <div class="text-lg font-bold font-mono text-on-surface">
+                {{ delinquencyKpis?.totalUnits ?? 0 }}
+              </div>
+              <div class="text-[10px] uppercase text-on-surface-variant">Unidades</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5 text-xs">
+          <div v-for="seg in pieSegments" :key="seg.label" class="flex items-center justify-between">
+            <span class="flex items-center gap-2 text-on-surface-variant">
+              <span class="h-2.5 w-2.5 rounded-full shrink-0" :style="{ backgroundColor: seg.color }" />
+              <span>{{ seg.label }}</span>
+            </span>
+            <span class="font-mono font-semibold text-on-surface">
+              {{ seg.count }} <span class="text-on-surface-variant font-normal">({{ seg.pct }}%)</span>
+            </span>
+          </div>
+        </div>
+      </section>
+    </div>
 
     <!-- Tabla de Períodos Recientes -->
     <section class="rounded-xl bg-surface-lowest border border-outline-variant overflow-hidden">

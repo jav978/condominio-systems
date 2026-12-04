@@ -2,6 +2,17 @@
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
 const api = useApi();
+const toast = useToastStore();
+const uploadModalOpen = ref(false);
+const uploading = ref(false);
+const uploadForm = reactive({
+  doc_kind: "SUPPLIER_INVOICE",
+  filename: "",
+  reference: "",
+  amount: "",
+  currency: "USD",
+  notes: "",
+});
 const statusFilter = ref<'PENDING_REVIEW' | 'QUARANTINED' | 'APPROVED' | 'REJECTED'>('PENDING_REVIEW');
 const docs = ref<any[]>([]);
 const selected = ref<any | null>(null);
@@ -65,6 +76,46 @@ async function reprocessSelected() {
   }
 }
 
+function onFileSelected(ev: Event) {
+  const f = (ev.target as HTMLInputElement).files?.[0];
+  if (!f) return;
+  uploadForm.filename = f.name;
+}
+
+async function submitManualUpload() {
+  uploading.value = true;
+  try {
+    await api.request("/inbound-documents", {
+      method: "POST",
+      body: {
+        doc_kind: uploadForm.doc_kind,
+        status: "PENDING_REVIEW",
+        confidence: 1,
+        parsed_data: {
+          source: "MANUAL_UPLOAD",
+          filename: uploadForm.filename || "carga-manual",
+          reference: uploadForm.reference || null,
+          amount: uploadForm.amount ? Number(uploadForm.amount) : null,
+          currency: uploadForm.currency,
+          notes: uploadForm.notes || null,
+        },
+      },
+    });
+    toast.success("Documento cargado", "Ingresó a Bandeja en estado Por revisar.");
+    uploadModalOpen.value = false;
+    uploadForm.filename = "";
+    uploadForm.reference = "";
+    uploadForm.amount = "";
+    uploadForm.notes = "";
+    statusFilter.value = "PENDING_REVIEW";
+    await load();
+  } catch (err: any) {
+    toast.error("Error al subir documento", err?.data?.message || "Verifica los campos.");
+  } finally {
+    uploading.value = false;
+  }
+}
+
 watch(statusFilter, load);
 onMounted(load);
 </script>
@@ -78,7 +129,14 @@ onMounted(load);
           Facturas Excel y PDF recibidas por correo electrónico pendientes de revisión humana.
         </p>
       </div>
-      <div class="flex gap-1 bg-surface-low p-1 rounded border border-outline-variant">
+      <div class="flex flex-wrap items-center gap-2">
+        <UiAppButton size="sm" @click="uploadModalOpen = true">
+          <span class="inline-flex items-center gap-1.5">
+            <Icon name="lucide:upload" class="w-4 h-4" />
+            <span>Subir documento</span>
+          </span>
+        </UiAppButton>
+        <div class="flex gap-1 bg-surface-low p-1 rounded border border-outline-variant">
         <button
           v-for="tab in [
             { id: 'PENDING_REVIEW', label: 'Por revisar' },
@@ -93,6 +151,7 @@ onMounted(load);
         >
           {{ tab.label }}
         </button>
+        </div>
       </div>
     </div>
 
@@ -168,6 +227,58 @@ onMounted(load);
           </div>
         </div>
       </div>
+    </div>
+    <!-- Modal de Carga Manual de Factura / Comprobante -->
+    <div
+      v-if="uploadModalOpen"
+      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      @click.self="uploadModalOpen = false"
+    >
+      <form
+        class="w-full max-w-md rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4 shadow-xl"
+        @submit.prevent="submitManualUpload"
+      >
+        <div class="flex items-center justify-between border-b border-outline-variant pb-3">
+          <h2 class="font-display text-base font-bold">Cargar Documento a Bandeja</h2>
+          <button type="button" class="text-on-surface-variant hover:text-on-surface" @click="uploadModalOpen = false">
+            <Icon name="lucide:x" class="w-4 h-4" />
+          </button>
+        </div>
+
+        <div class="space-y-3">
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Tipo de documento</label>
+            <select v-model="uploadForm.doc_kind" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm">
+              <option value="SUPPLIER_INVOICE">Factura de proveedor (gasto)</option>
+              <option value="PAYMENT_PROOF">Comprobante de pago (propietario)</option>
+              <option value="BANK_STATEMENT">Estado de cuenta bancario</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Archivo (Excel, CSV o PDF)</label>
+            <input type="file" accept=".pdf,.xlsx,.xls,.csv,.jpg,.png" class="w-full text-xs" @change="onFileSelected" />
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Referencia / N° Factura</label>
+              <input v-model="uploadForm.reference" placeholder="ej. FAC-00124" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Monto</label>
+              <input v-model="uploadForm.amount" type="number" step="0.01" placeholder="0.00" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono" />
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Observaciones</label>
+            <input v-model="uploadForm.notes" placeholder="Proveedor, apartamento o detalle..." class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+          </div>
+        </div>
+
+        <div class="flex justify-end gap-2 pt-2">
+          <UiAppButton type="button" variant="secondary" @click="uploadModalOpen = false">Cancelar</UiAppButton>
+          <UiAppButton type="submit" :loading="uploading">Cargar a Bandeja</UiAppButton>
+        </div>
+      </form>
     </div>
   </div>
 </template>

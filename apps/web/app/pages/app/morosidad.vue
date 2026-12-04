@@ -173,7 +173,7 @@ async function takeSnapshot() {
       body: { action: 'snapshot' },
     });
     toast.success(
-      'Foto histórica guardada',
+      'Corte mensual guardado',
       `${res.unitsSnapshotted} unidades registradas a tasa BCV ${res.bcvRate} Bs./US$.`,
     );
     await loadDelinquency();
@@ -290,8 +290,15 @@ onMounted(loadDelinquency);
         <UiAppButton variant="secondary" size="sm" @click="exportDelinquencyPdf">
           <span class="inline-flex items-center gap-1.5"><Icon name="lucide:file-text" class="w-4 h-4" /><span>PDF</span></span>
         </UiAppButton>
-        <UiAppButton v-if="isAdmin" variant="secondary" size="sm" :loading="savingAction" @click="takeSnapshot">
-          <span class="inline-flex items-center gap-1.5"><Icon name="lucide:camera" class="w-4 h-4" /><span>Guardar foto histórica</span></span>
+        <UiAppButton
+          v-if="isAdmin"
+          variant="secondary"
+          size="sm"
+          :loading="savingAction"
+          title="Congela el saldo moroso de hoy (en US$ y Bs. BCV) en el histórico mensual para comparar mes a mes."
+          @click="takeSnapshot"
+        >
+          <span class="inline-flex items-center gap-1.5"><Icon name="lucide:calendar-check" class="w-4 h-4" /><span>Guardar corte mensual</span></span>
         </UiAppButton>
         <UiAppButton v-if="isAdmin" size="sm" :loading="savingAction" @click="notifyBulkDelinquent">
           <span class="inline-flex items-center gap-1.5"><Icon name="lucide:mail" class="w-4 h-4" /><span>Enviar aviso a morosos</span></span>

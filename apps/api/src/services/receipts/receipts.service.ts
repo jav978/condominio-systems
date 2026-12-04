@@ -22,6 +22,12 @@ export interface UnitReceiptData {
     bcvNote: string;
     logoUrl: string | null;
     unitLabel: string;
+    pagoMovilEnabled: boolean;
+    pagoMovilBank: string;
+    pagoMovilPhone: string;
+    pagoMovilDocId: string;
+    cashUsdEnabled: boolean;
+    cashUsdNotes: string;
   };
   unit: {
     id: string;
@@ -193,6 +199,12 @@ export async function buildUnitReceipt(
         'Monto en divisas (US$) pagadero a la tasa oficial del Banco Central de Venezuela en Bs. a la fecha de pago.',
       logoUrl: branding.logoUrl ?? (condo.slug === 'residencias-aracay' ? '/logos/residencias-aracay.jpg' : null),
       unitLabel: branding.unitLabel ?? defaultUnitLabel,
+      pagoMovilEnabled: Boolean(bank.pagoMovilEnabled ?? false),
+      pagoMovilBank: bank.pagoMovilBank ?? bank.bank ?? '',
+      pagoMovilPhone: bank.pagoMovilPhone ?? '',
+      pagoMovilDocId: bank.pagoMovilDocId ?? condo.tax_id ?? '',
+      cashUsdEnabled: Boolean(bank.cashUsdEnabled ?? false),
+      cashUsdNotes: bank.cashUsdNotes ?? '',
     },
     unit: {
       id: unit.id,

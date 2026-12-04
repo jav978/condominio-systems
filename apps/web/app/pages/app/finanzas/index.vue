@@ -12,6 +12,10 @@ const payments = ref<any[]>([]);
 const statements = ref<any[]>([]);
 const receiptUnitId = ref<string | null>(null);
 const loading = ref(false);
+const bankFileInput = ref<HTMLInputElement | null>(null);
+const bankRowsCount = ref(0);
+const matchedPaymentIds = ref<string[]>([]);
+const reconciling = ref(false);
 
 const isAdmin = computed(() => ['SUPER_ADMIN', 'ADMIN'].includes(auth.activeRole));
 
@@ -113,6 +117,62 @@ async function issuePeriod(id: string) {
   }
 }
 
+function triggerBankCsv() {
+  bankFileInput.value?.click();
+}
+
+async function handleBankCsv(ev: Event) {
+  const file = (ev.target as HTMLInputElement).files?.[0];
+  if (!file) return;
+  const text = await file.text();
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  bankRowsCount.value = Math.max(0, lines.length - 1);
+
+  const normalizedLines = lines.map((l) => l.toUpperCase());
+  const matched: string[] = [];
+  for (const pay of payments.value) {
+    if (pay.status !== "REPORTED" || !pay.bank_reference) continue;
+    const refNorm = String(pay.bank_reference).trim().toUpperCase();
+    const refDigits = refNorm.replace(/\D/g, "");
+    const found = normalizedLines.some(
+      (line) => line.includes(refNorm) || (refDigits.length >= 4 && line.includes(refDigits)),
+    );
+    if (found) matched.push(pay.id);
+  }
+  matchedPaymentIds.value = matched;
+  if (matched.length > 0) {
+    toast.success(
+      "Cotejo bancario completado",
+      `${matched.length} pago(s) reportado(s) coinciden con el estado de cuenta (${file.name}).`,
+    );
+  } else {
+    toast.warning(
+      "Sin coincidencias automáticas",
+      `Se leyeron ${bankRowsCount.value} movimientos de ${file.name}, ninguno coincidió con pagos REPORTED.`,
+    );
+  }
+  (ev.target as HTMLInputElement).value = "";
+}
+
+async function verifyAllMatched() {
+  if (!matchedPaymentIds.value.length) return;
+  reconciling.value = true;
+  let okCount = 0;
+  try {
+    for (const id of [...matchedPaymentIds.value]) {
+      await api.request(`/payments/${id}`, { method: "PATCH", body: { action: "verify" } });
+      okCount++;
+    }
+    matchedPaymentIds.value = [];
+    toast.success("Conciliación aplicada (FIFO)", `${okCount} pago(s) verificado(s) y abonado(s) a cuotas.`);
+    await loadTab();
+  } catch (err: any) {
+    toast.error("Error conciliando", err?.data?.message || "Revisa los pagos.");
+  } finally {
+    reconciling.value = false;
+  }
+}
+
 async function verifyPayment(id: string) {
   try {
     await api.request(`/payments/${id}`, { method: 'PATCH', body: { action: 'verify' } });
@@ -195,7 +255,7 @@ onMounted(loadTab);
               <th class="text-left px-4 py-3">Concepto</th>
               <th class="text-left px-4 py-3">Estado</th>
               <th class="text-right px-4 py-3">Monto (US$)</th>
-              <th class="text-right px-4 py-3">Acciones</th>
+              <th v-if="isAdmin" class="text-right px-4 py-3">Acciones</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-outline-variant">
@@ -210,9 +270,9 @@ onMounted(loadTab);
               <td class="px-4 py-3 text-right tabular-money font-medium" :class="Number(e.total_base) < 0 && 'text-danger'">
                 {{ Number(e.total_base) < 0 ? `(${Math.abs(Number(e.total_base)).toFixed(2)})` : `US$ ${e.total_base}` }}
               </td>
-              <td class="px-4 py-2 text-right">
+              <td v-if="isAdmin" class="px-4 py-2 text-right">
                 <UiAppIconButton
-                  v-if="isAdmin && e.status !== 'VOID' && e.status !== 'BILLED'"
+                  v-if="e.status !== 'VOID' && e.status !== 'BILLED'"
                   icon="delete"
                   tone="danger"
                   tooltip="Anular concepto"
@@ -248,7 +308,7 @@ onMounted(loadTab);
               <th class="text-left px-4 py-3">Vencimiento</th>
               <th class="text-left px-4 py-3">Estado</th>
               <th class="text-right px-4 py-3">Total Emitido</th>
-              <th class="text-right px-4 py-3">Acción</th>
+              <th v-if="isAdmin" class="text-right px-4 py-3">Acción</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-outline-variant">
@@ -257,9 +317,9 @@ onMounted(loadTab);
               <td class="px-4 py-3 text-xs">{{ String(p.due_date).slice(0, 10) }}</td>
               <td class="px-4 py-3"><UiAppStatusPill :status="p.status" /></td>
               <td class="px-4 py-3 text-right tabular-money">US$ {{ p.total_charged }}</td>
-              <td class="px-4 py-2 text-right">
+              <td v-if="isAdmin" class="px-4 py-2 text-right">
                 <UiAppIconButton
-                  v-if="isAdmin && p.status === 'OPEN'"
+                  v-if="p.status === 'OPEN'"
                   icon="check"
                   tone="success"
                   tooltip="Emitir cuotas por alícuota"
@@ -273,7 +333,42 @@ onMounted(loadTab);
     </div>
 
     <!-- TAB: PAGOS -->
-    <div v-else-if="activeTab === 'payments'" class="rounded-xl bg-surface-lowest border border-outline-variant overflow-x-auto">
+    <div v-else-if="activeTab === 'payments'" class="space-y-4">
+      <div v-if="isAdmin" class="rounded-xl bg-surface-lowest border border-outline-variant p-4 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5">
+          <div class="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Icon name="lucide:file-spreadsheet" class="w-4 h-4" />
+          </div>
+          <div>
+            <div class="text-sm font-semibold text-on-surface">Cotejo con Estado de Cuenta Bancario</div>
+            <div class="text-xs text-on-surface-variant">
+              Sube el archivo <span class="font-mono">.csv</span> de tu banco para cruzar referencias contra los pagos reportados.
+            </div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <input ref="bankFileInput" type="file" accept=".csv,.txt" class="hidden" @change="handleBankCsv" />
+          <UiAppButton variant="secondary" size="sm" @click="triggerBankCsv">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="lucide:upload" class="w-3.5 h-3.5" />
+              <span>Importar CSV del banco</span>
+            </span>
+          </UiAppButton>
+          <UiAppButton
+            v-if="matchedPaymentIds.length > 0"
+            size="sm"
+            :loading="reconciling"
+            @click="verifyAllMatched"
+          >
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="lucide:check-circle-2" class="w-3.5 h-3.5" />
+              <span>Verificar {{ matchedPaymentIds.length }} coincidente(s)</span>
+            </span>
+          </UiAppButton>
+        </div>
+      </div>
+
+      <div class="rounded-xl bg-surface-lowest border border-outline-variant overflow-x-auto">
       <table class="w-full text-sm">
         <thead class="bg-surface-low text-on-surface-variant text-xs uppercase">
           <tr>
@@ -282,7 +377,7 @@ onMounted(loadTab);
             <th class="text-left px-4 py-3">Referencia</th>
             <th class="text-left px-4 py-3">Estado</th>
             <th class="text-right px-4 py-3">Monto</th>
-            <th class="text-right px-4 py-3">Acción</th>
+            <th v-if="isAdmin" class="text-right px-4 py-3">Acción</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-outline-variant">
@@ -292,12 +387,20 @@ onMounted(loadTab);
           <tr v-for="pay in payments" :key="pay.id">
             <td class="px-4 py-3 font-mono text-xs">{{ pay.number }}</td>
             <td class="px-4 py-3 text-xs">{{ pay.method }}</td>
-            <td class="px-4 py-3 font-mono text-xs">{{ pay.bank_reference || '—' }}</td>
+            <td class="px-4 py-3 font-mono text-xs">
+              <span>{{ pay.bank_reference || '—' }}</span>
+              <span
+                v-if="matchedPaymentIds.includes(pay.id)"
+                class="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold bg-primary/15 text-primary"
+              >
+                ✓ En banco
+              </span>
+            </td>
             <td class="px-4 py-3"><UiAppStatusPill :status="pay.status" /></td>
             <td class="px-4 py-3 text-right tabular-money">US$ {{ pay.amount_base }}</td>
-            <td class="px-4 py-2 text-right">
+            <td v-if="isAdmin" class="px-4 py-2 text-right">
               <UiAppIconButton
-                v-if="isAdmin && pay.status === 'REPORTED'"
+                v-if="pay.status === 'REPORTED'"
                 icon="check"
                 tone="success"
                 tooltip="Verificar pago y aplicar FIFO"
@@ -307,6 +410,7 @@ onMounted(loadTab);
           </tr>
         </tbody>
       </table>
+      </div>
     </div>
 
     <!-- TAB: ESTADOS DE CUENTA -->

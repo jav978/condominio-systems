@@ -246,6 +246,24 @@ watch(() => props.unitId, load, { immediate: true });
           <div>
             • Enviar comprobante de pago al correo: <strong>{{ receipt.condominium.paymentEmail }}</strong>
           </div>
+          <div class="pt-2">
+            <UiPaymentQrCard
+              compact
+              :bank="receipt.condominium.bank"
+              :account-number="receipt.condominium.accountNumber"
+              :beneficiary="receipt.condominium.beneficiary"
+              :tax-id="receipt.condominium.taxId"
+              :payment-email="receipt.condominium.paymentEmail"
+              :pago-movil-enabled="receipt.condominium.pagoMovilEnabled"
+              :pago-movil-bank="receipt.condominium.pagoMovilBank"
+              :pago-movil-phone="receipt.condominium.pagoMovilPhone"
+              :pago-movil-doc-id="receipt.condominium.pagoMovilDocId"
+              :cash-usd-enabled="receipt.condominium.cashUsdEnabled"
+              :cash-usd-notes="receipt.condominium.cashUsdNotes"
+              :amount-usd="receipt.totalToPayUsd"
+              :amount-ves="receipt.totalToPayVes"
+            />
+          </div>
         </div>
       </div>
     </div>

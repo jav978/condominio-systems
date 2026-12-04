@@ -1,0 +1,308 @@
+---
+import Layout from '../layouts/Layout.astro';
+
+const appUrl = import.meta.env.PUBLIC_APP_URL || 'http://localhost:4000/login';
+
+const features = [
+  {
+    tag: 'Multimoneda',
+    title: 'Dualidad US$ y Bs. a Tasa Oficial BCV',
+    desc: 'Sincronización en vivo con Dólar y Euro BCV. Todos los recibos, saldos y morosidad se muestran simultáneamente en divisas y bolívares.',
+    icon: 'M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6',
+  },
+  {
+    tag: 'Cobranza Rápida',
+    title: '25 Bancos de Venezuela + QR de Pago Móvil',
+    desc: 'Catálogo oficial SUDEBAN integrado. Genera automáticamente un código QR imprimible en cada recibo con Transferencia, Pago Móvil y Efectivo US$.',
+    icon: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h-3zM18 18h3v3h-3z',
+  },
+  {
+    tag: 'Control de Cartera',
+    title: 'Morosidad y Cuentas por Cobrar con Histórico',
+    desc: 'Clasificación por antigüedad (Al día, 1–30, 31–60, 61–90 y +90 días), cortes mensuales congelados, promesas de pago y avisos por correo.',
+    icon: 'M12 6v6l4 2M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+  },
+  {
+    tag: 'Cero Errores',
+    title: 'Conciliación Bancaria CSV y Bandeja Inteligente',
+    desc: 'Importa el estado de cuenta CSV de tu banco para cruzar referencias contra pagos reportados y verificar en 1 clic con imputación FIFO.',
+    icon: 'M9 12l2 2 4-4M4 6h16M4 12h4M4 18h10',
+  },
+  {
+    tag: 'Autoservicio',
+    title: 'Portal del Propietario y Recibos PDF/Excel',
+    desc: 'Cada vecino accede a sus recibos por alícuota, campana de notificaciones con seguimiento de lectura, QR de pago y reporte de transferencias.',
+    icon: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6',
+  },
+  {
+    tag: 'Ética y Seguridad',
+    title: 'Junta Veedora y Auditoría Inmutable',
+    desc: 'Solo el Administrador modifica data oficial. La Junta y Tesorero auditan en solo lectura con bitácora inmutable (Antes vs. Después).',
+    icon: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  },
+];
+
+const plans = [
+  {
+    name: 'Residencial',
+    price: '$29',
+    period: '/ mes',
+    desc: 'Ideal para un edificio o conjunto residencial independiente.',
+    items: [
+      '1 Condominio · hasta 80 apartamentos',
+      'Recibos PDF/Excel con logo y QR de Pago Móvil',
+      'Tasa oficial BCV en tiempo real',
+      'Portal del Propietario y Junta Veedora',
+      'Módulo de Morosidad + Auditoría Inmutable',
+    ],
+    featured: false,
+  },
+  {
+    name: 'Administradora Pro',
+    price: '$79',
+    period: '/ mes',
+    desc: 'Diseñado para administradoras que gestionan múltiples edificios.',
+    items: [
+      'Hasta 20 condominios desde un solo panel',
+      'Selector multi-edificio instantáneo',
+      'Conciliación bancaria CSV y Bandeja inteligente',
+      'Envío masivo de recibos y avisos por correo',
+      'Soporte prioritario y respaldo diario',
+    ],
+    featured: true,
+  },
+  {
+    name: 'Corporativo SaaS',
+    price: 'A medida',
+    period: '',
+    desc: 'Para grandes administradoras y complejos comerciales o mixtos.',
+    items: [
+      'Condominios y unidades ilimitadas',
+      'Dominio propio y marca blanca completa',
+      'Integración de Bot Telegram / WhatsApp',
+      'Migración asistida de hojas de cálculo',
+    ],
+    featured: false,
+  },
+];
+---
+
+<Layout>
+  <!-- Navbar -->
+  <header class="navbar">
+    <div class="container navbar-inner">
+      <a href="#" class="brand">
+        <div class="brand-mark">CS</div>
+        <div>
+          <div class="brand-title">CondominioSystems</div>
+          <div class="brand-sub">Plataforma SaaS Venezuela</div>
+        </div>
+      </a>
+
+      <nav class="nav-links">
+        <a href="#funcionalidades">Funcionalidades</a>
+        <a href="#roles">Roles y Seguridad</a>
+        <a href="#planes">Planes SaaS</a>
+      </nav>
+
+      <div class="nav-actions">
+        <a href={appUrl} class="btn btn-ghost">Iniciar sesión</a>
+        <a href={appUrl} class="btn btn-primary">Ver Demo en Vivo</a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Hero -->
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <div class="badge-pill">
+          <span class="pulse-dot"></span>
+          <span>Control de Condominios · US$ y Bs. a Tasa Oficial BCV</span>
+        </div>
+
+        <h1>
+          Administra tu condominio con <span class="accent">transparencia total</span> y cero hojas de cálculo rotas.
+        </h1>
+
+        <p class="hero-lead">
+          Emite relaciones de gastos por alícuota y Fondo de Reserva, genera recibos PDF con <strong>código QR de Pago Móvil</strong> para los 25 bancos de Venezuela, controla la morosidad histórica y audita cada movimiento con bitácora inmutable.
+        </p>
+
+        <div class="hero-ctas">
+          <a href={appUrl} class="btn btn-primary btn-lg">Probar la Plataforma Ahora →</a>
+          <a href="#funcionalidades" class="btn btn-secondary btn-lg">Explorar funcionalidades</a>
+        </div>
+
+        <div class="hero-trust">
+          <span><b class="check-icon">✓</b> Multi-Condominio</span>
+          <span><b class="check-icon">✓</b> 25 Bancos SUDEBAN</span>
+          <span><b class="check-icon">✓</b> Auditoría 100% Inmutable</span>
+        </div>
+      </div>
+
+      <!-- Tarjeta Preview -->
+      <div class="preview-card">
+        <div class="preview-header">
+          <div class="preview-building">
+            <img src="/logos/residencias-aracay.jpg" alt="Edificio Residencias Aracay" class="preview-logo" />
+            <div>
+              <div class="preview-name">EDIFICIO RESIDENCIAS ARACAY</div>
+              <div class="preview-rif">RIF: J-00319467-0 · Apto 2-D</div>
+            </div>
+          </div>
+          <span class="status-ok">Al día</span>
+        </div>
+
+        <div class="preview-metrics">
+          <div class="metric-box">
+            <div class="metric-label">Cuota del Mes</div>
+            <div class="metric-value">US$ 15.94</div>
+            <div class="metric-sub">Fondo Reserva 25%</div>
+          </div>
+          <div class="metric-box emerald">
+            <div class="metric-label">Equivalente BCV</div>
+            <div class="metric-value">Bs. 721.28</div>
+            <div class="metric-sub" style="color:#059669;">Tasa Oficial en vivo</div>
+          </div>
+        </div>
+
+        <div class="preview-bank">
+          <div>
+            <div class="preview-bank-tag">Canales de Pago Habilitados</div>
+            <div class="preview-bank-title">0156 · 100% Banco · Pago Móvil y Transferencia</div>
+            <div class="preview-bank-sub">Conciliación automática por referencia CSV</div>
+          </div>
+          <div class="qr-badge">QR</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Funcionalidades -->
+  <section id="funcionalidades" class="section">
+    <div class="container">
+      <div class="section-header">
+        <div class="eyebrow">Todo lo que necesita tu edificio</div>
+        <h2>Construido desde la operación real de los condominios en Venezuela</h2>
+        <p>
+          Cada módulo resuelve un reto real de la administración diaria: cobros en dos monedas, conciliación bancaria, control de morosos y transparencia ante la Junta.
+        </p>
+      </div>
+
+      <div class="grid-3">
+        {features.map((f) => (
+          <div class="feature-card">
+            <div class="feature-icon">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d={f.icon} />
+              </svg>
+            </div>
+            <div class="feature-tag">{f.tag}</div>
+            <h3>{f.title}</h3>
+            <p>{f.desc}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <!-- Roles y Seguridad -->
+  <section id="roles" class="section section-subtle">
+    <div class="container">
+      <div class="section-header center">
+        <div class="eyebrow">Gobierno y Seguridad</div>
+        <h2>Cada actor ve exactamente lo que le corresponde</h2>
+        <p>Protegemos la integridad contable y la ética administrativa con control estricto de permisos y trazabilidad.</p>
+      </div>
+
+      <div class="grid-3">
+        <div class="role-card">
+          <span class="role-pill admin">ROL: ADMIN</span>
+          <h3>Administrador</h3>
+          <p>
+            Único custodio autorizado para cargar gastos, emitir períodos por alícuota, conciliar pagos FIFO, gestionar morosidad y enviar recibos por correo.
+          </p>
+        </div>
+
+        <div class="role-card">
+          <span class="role-pill board">ROL: BOARD (VEEDOR)</span>
+          <h3>Junta y Tesorero</h3>
+          <p>
+            Acceso 100% de solo lectura a finanzas, gráficos de cartera, morosidad histórica y bitácora de auditoría inmutable para contraloría sin alterar datos.
+          </p>
+        </div>
+
+        <div class="role-card">
+          <span class="role-pill owner">ROL: OWNER</span>
+          <h3>Propietarios</h3>
+          <p>
+            Portal privado con campana de notificaciones, descarga de recibos PDF/Excel, QR de Pago Móvil y formulario para reportar sus pagos en segundos.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Planes SaaS -->
+  <section id="planes" class="section">
+    <div class="container">
+      <div class="section-header center">
+        <div class="eyebrow">Planes por Suscripción</div>
+        <h2>Escala desde un edificio hasta decenas de condominios</h2>
+      </div>
+
+      <div class="grid-3">
+        {plans.map((p) => (
+          <div class={`plan-card ${p.featured ? 'featured' : ''}`}>
+            <div>
+              <div class="plan-top">
+                <div class="plan-name">{p.name}</div>
+                {p.featured && <span class="plan-badge">Más popular</span>}
+              </div>
+              <div class="plan-price">
+                <strong>{p.price}</strong>
+                <span>{p.period}</span>
+              </div>
+              <p class="plan-desc">{p.desc}</p>
+              <ul class="plan-list">
+                {p.items.map((item) => (
+                  <li>
+                    <span class="check-icon">✓</span>
+                    <span>{item}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
+            <a href={appUrl} class={`btn btn-block ${p.featured ? 'btn-primary' : 'btn-navy'}`}>
+              Comenzar ahora
+            </a>
+          </div>
+        ))}
+      </div>
+
+      <!-- CTA Final -->
+      <div style="margin-top: 64px;" class="cta-banner">
+        <div>
+          <h2>¿Listo para modernizar tu condominio?</h2>
+          <p>Entra a la demo interactiva con datos reales de Venezuela y comprueba cómo funciona el panel de Administrador, Junta Veedora y Propietario.</p>
+        </div>
+        <a href={appUrl} class="btn btn-primary btn-lg">Entrar a la Demo →</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Footer -->
+  <footer class="footer">
+    <div class="container footer-inner">
+      <div>
+        © 2026 <strong style="color:#0f172a;">CondominioSystems</strong> · Todos los derechos reservados. Software propietario original.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/jav978/condominio-systems" target="_blank" rel="noopener">GitHub · @jav978</a>
+        <a href={appUrl} style="color:#059669;">Acceso Clientes →</a>
+      </div>
+    </div>
+  </footer>
+</Layout>
