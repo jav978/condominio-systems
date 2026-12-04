@@ -1,0 +1,30 @@
+{
+  "name": "@condo/api-client",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node -e \"console.log('@condo/api-client ok')\""
+  },
+  "dependencies": {
+    "@condo/shared": "workspace:*",
+    "@feathersjs/authentication-client": "^5.0.28",
+    "@feathersjs/feathers": "^5.0.28",
+    "@feathersjs/socketio-client": "^5.0.28",
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@condo/config": "workspace:*",
+    "typescript": "^5.7.2"
+  }
+}

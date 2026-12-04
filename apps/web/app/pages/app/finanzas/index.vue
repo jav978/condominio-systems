@@ -1,0 +1,347 @@
+<script setup lang="ts">
+definePageMeta({ layout: 'admin', middleware: 'auth' });
+
+const api = useApi();
+const auth = useAuthStore();
+const toast = useToastStore();
+
+const activeTab = ref<'expenses' | 'periods' | 'payments' | 'statements'>('expenses');
+const expenses = ref<any[]>([]);
+const periods = ref<any[]>([]);
+const payments = ref<any[]>([]);
+const statements = ref<any[]>([]);
+const receiptUnitId = ref<string | null>(null);
+const loading = ref(false);
+
+const isAdmin = computed(() => ['SUPER_ADMIN', 'ADMIN'].includes(auth.activeRole));
+
+const newExpense = reactive({
+  description: '',
+  issue_date: new Date().toISOString().slice(0, 10),
+  total: '',
+  is_credit: false,
+  currency: 'USD',
+});
+
+const newPeriod = reactive({
+  year: new Date().getFullYear(),
+  month: new Date().getMonth() + 1,
+  label: `SEPTIEMBRE ${new Date().getFullYear()}`,
+  issue_date: new Date().toISOString().slice(0, 10),
+  due_date: new Date(Date.now() + 5 * 86400_000).toISOString().slice(0, 10),
+  reserve_pct: 10,
+});
+
+async function loadTab() {
+  loading.value = true;
+  try {
+    if (activeTab.value === 'expenses') {
+      const res = await api.request<{ data: any[] }>('/expenses', { query: { '$sort[number]': 1, '$limit': 100 } });
+      expenses.value = res.data ?? [];
+    } else if (activeTab.value === 'periods') {
+      const res = await api.request<{ data: any[] }>('/billing-periods', { query: { '$sort[year]': -1, '$sort[month]': -1 } });
+      periods.value = res.data ?? [];
+    } else if (activeTab.value === 'payments') {
+      const res = await api.request<{ data: any[] }>('/payments', { query: { '$sort[created_at]': -1 } });
+      payments.value = res.data ?? [];
+    } else {
+      const res = await api.request<{ data: any[] }>('/account-statements');
+      statements.value = res.data ?? [];
+    }
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function createExpense() {
+  try {
+    const rawNum = Math.abs(Number(newExpense.total));
+    const signedTotal = newExpense.is_credit ? -rawNum : rawNum;
+    await api.request('/expenses', {
+      method: 'POST',
+      body: {
+        description: newExpense.description,
+        issue_date: newExpense.issue_date,
+        subtotal: signedTotal,
+        tax_amount: 0,
+        total: signedTotal,
+        is_credit: newExpense.is_credit,
+        currency: newExpense.currency,
+      },
+    });
+    toast.success(
+      newExpense.is_credit ? 'Crédito / Descuento registrado' : 'Gasto registrado',
+      `${newExpense.description} (US$ ${signedTotal.toFixed(2)})`,
+    );
+    newExpense.description = '';
+    newExpense.total = '';
+    newExpense.is_credit = false;
+    await loadTab();
+  } catch (err: any) {
+    toast.error('Error al registrar gasto', err?.data?.message || 'Revisa los datos ingresados.');
+  }
+}
+
+async function voidExpense(e: any) {
+  if (!confirm(`¿Anular el concepto "${e.description}"?`)) return;
+  try {
+    await api.request(`/expenses/${e.id}`, { method: 'PATCH', body: { status: 'VOID' } });
+    toast.warning('Gasto anulado', `${e.number} fue marcado como anulado.`);
+    await loadTab();
+  } catch (err: any) {
+    toast.error('No se pudo anular', err?.data?.message || 'El gasto ya está facturado.');
+  }
+}
+
+async function createPeriod() {
+  try {
+    await api.request('/billing-periods', { method: 'POST', body: { ...newPeriod } });
+    toast.success('Período creado', newPeriod.label);
+    await loadTab();
+  } catch (err: any) {
+    toast.error('Error creando período', err?.data?.message || 'Verifica mes, año y fechas.');
+  }
+}
+
+async function issuePeriod(id: string) {
+  try {
+    await api.request(`/billing-periods/${id}`, { method: 'PATCH', body: { action: 'issue' } });
+    toast.success('Cuotas emitidas', 'Distribuidas por alícuota y asentadas en el libro auxiliar.');
+    await loadTab();
+  } catch (err: any) {
+    toast.error('Error al emitir cuotas', err?.data?.message || 'Verifica las alícuotas.');
+  }
+}
+
+async function verifyPayment(id: string) {
+  try {
+    await api.request(`/payments/${id}`, { method: 'PATCH', body: { action: 'verify' } });
+    toast.success('Pago verificado (FIFO)', 'Aplicado automáticamente a las cuotas más antiguas.');
+    await loadTab();
+  } catch (err: any) {
+    toast.error('Error al verificar pago', err?.data?.message || 'No se pudo conciliar.');
+  }
+}
+
+watch(activeTab, loadTab);
+onMounted(loadTab);
+</script>
+
+<template>
+  <div class="space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1 class="font-display text-2xl font-bold">Finanzas del Condominio</h1>
+        <p class="text-sm text-on-surface-variant">Gastos comunes, créditos, fondo de reserva, cuotas por alícuota y cobranza FIFO.</p>
+      </div>
+      <div class="flex gap-1 bg-surface-low p-1 rounded border border-outline-variant">
+        <button
+          v-for="tab in [
+            { id: 'expenses', label: 'Gastos Comunes' },
+            { id: 'periods', label: 'Períodos y Cuotas' },
+            { id: 'payments', label: 'Pagos' },
+            { id: 'statements', label: 'Estados de Cuenta' },
+          ]"
+          :key="tab.id"
+          class="px-3 py-1.5 rounded text-xs font-medium"
+          :class="activeTab === tab.id ? 'bg-primary text-primary-on' : 'text-on-surface-variant hover:text-on-surface'"
+          @click="activeTab = tab.id as any"
+        >
+          {{ tab.label }}
+        </button>
+      </div>
+    </div>
+
+    <!-- TAB: GASTOS COMUNES -->
+    <div v-if="activeTab === 'expenses'" class="space-y-4">
+      <form
+        v-if="isAdmin"
+        class="rounded-xl bg-surface-lowest border border-outline-variant p-4 grid grid-cols-1 md:grid-cols-6 gap-3 items-center"
+        @submit.prevent="createExpense"
+      >
+        <input
+          v-model="newExpense.description"
+          placeholder="Concepto (ej. SERVICIO VIGILANCIA o ABONO ALQUILER)"
+          required
+          class="md:col-span-2 rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm"
+        />
+        <input
+          v-model="newExpense.issue_date"
+          type="date"
+          required
+          class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm"
+        />
+        <input
+          v-model="newExpense.total"
+          type="number"
+          step="0.01"
+          min="0.01"
+          placeholder="Monto US$"
+          required
+          class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm tabular-money"
+        />
+        <label class="flex items-center gap-2 text-xs text-on-surface-variant px-1">
+          <input v-model="newExpense.is_credit" type="checkbox" /> Crédito / Descuento (-)
+        </label>
+        <UiAppButton type="submit">+ Registrar</UiAppButton>
+      </form>
+
+      <div class="rounded-xl bg-surface-lowest border border-outline-variant overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-surface-low text-on-surface-variant text-xs uppercase">
+            <tr>
+              <th class="text-left px-4 py-3">Número</th>
+              <th class="text-left px-4 py-3">Fecha</th>
+              <th class="text-left px-4 py-3">Concepto</th>
+              <th class="text-left px-4 py-3">Estado</th>
+              <th class="text-right px-4 py-3">Monto (US$)</th>
+              <th class="text-right px-4 py-3">Acciones</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-outline-variant">
+            <tr v-if="!expenses.length">
+              <td colspan="6" class="px-4 py-6 text-center text-on-surface-variant">Sin gastos registrados.</td>
+            </tr>
+            <tr v-for="e in expenses" :key="e.id" class="hover:bg-surface-low/60">
+              <td class="px-4 py-3 font-mono text-xs">{{ e.number }}</td>
+              <td class="px-4 py-3 text-xs">{{ String(e.issue_date).slice(0, 10) }}</td>
+              <td class="px-4 py-3" :class="Number(e.total_base) < 0 && 'text-danger font-medium'">{{ e.description }}</td>
+              <td class="px-4 py-3"><UiAppStatusPill :status="e.status" /></td>
+              <td class="px-4 py-3 text-right tabular-money font-medium" :class="Number(e.total_base) < 0 && 'text-danger'">
+                {{ Number(e.total_base) < 0 ? `(${Math.abs(Number(e.total_base)).toFixed(2)})` : `US$ ${e.total_base}` }}
+              </td>
+              <td class="px-4 py-2 text-right">
+                <UiAppIconButton
+                  v-if="isAdmin && e.status !== 'VOID' && e.status !== 'BILLED'"
+                  icon="delete"
+                  tone="danger"
+                  tooltip="Anular concepto"
+                  @click="voidExpense(e)"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB: PERÍODOS Y CUOTAS -->
+    <div v-else-if="activeTab === 'periods'" class="space-y-4">
+      <form
+        v-if="isAdmin"
+        class="rounded-xl bg-surface-lowest border border-outline-variant p-4 grid grid-cols-2 md:grid-cols-6 gap-3"
+        @submit.prevent="createPeriod"
+      >
+        <input v-model="newPeriod.label" placeholder="Etiqueta" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+        <input v-model.number="newPeriod.year" type="number" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+        <input v-model.number="newPeriod.month" type="number" min="1" max="12" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+        <input v-model="newPeriod.due_date" type="date" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+        <input v-model.number="newPeriod.reserve_pct" type="number" min="0" max="50" placeholder="% Reserva" class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+        <UiAppButton type="submit">+ Nuevo período</UiAppButton>
+      </form>
+
+      <div class="rounded-xl bg-surface-lowest border border-outline-variant overflow-x-auto">
+        <table class="w-full text-sm">
+          <thead class="bg-surface-low text-on-surface-variant text-xs uppercase">
+            <tr>
+              <th class="text-left px-4 py-3">Período</th>
+              <th class="text-left px-4 py-3">Vencimiento</th>
+              <th class="text-left px-4 py-3">Estado</th>
+              <th class="text-right px-4 py-3">Total Emitido</th>
+              <th class="text-right px-4 py-3">Acción</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-outline-variant">
+            <tr v-for="p in periods" :key="p.id">
+              <td class="px-4 py-3 font-medium">{{ p.label }}</td>
+              <td class="px-4 py-3 text-xs">{{ String(p.due_date).slice(0, 10) }}</td>
+              <td class="px-4 py-3"><UiAppStatusPill :status="p.status" /></td>
+              <td class="px-4 py-3 text-right tabular-money">US$ {{ p.total_charged }}</td>
+              <td class="px-4 py-2 text-right">
+                <UiAppIconButton
+                  v-if="isAdmin && p.status === 'OPEN'"
+                  icon="check"
+                  tone="success"
+                  tooltip="Emitir cuotas por alícuota"
+                  @click="issuePeriod(p.id)"
+                />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB: PAGOS -->
+    <div v-else-if="activeTab === 'payments'" class="rounded-xl bg-surface-lowest border border-outline-variant overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-surface-low text-on-surface-variant text-xs uppercase">
+          <tr>
+            <th class="text-left px-4 py-3">Número</th>
+            <th class="text-left px-4 py-3">Método</th>
+            <th class="text-left px-4 py-3">Referencia</th>
+            <th class="text-left px-4 py-3">Estado</th>
+            <th class="text-right px-4 py-3">Monto</th>
+            <th class="text-right px-4 py-3">Acción</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-outline-variant">
+          <tr v-if="!payments.length">
+            <td colspan="6" class="px-4 py-6 text-center text-on-surface-variant">Sin pagos registrados.</td>
+          </tr>
+          <tr v-for="pay in payments" :key="pay.id">
+            <td class="px-4 py-3 font-mono text-xs">{{ pay.number }}</td>
+            <td class="px-4 py-3 text-xs">{{ pay.method }}</td>
+            <td class="px-4 py-3 font-mono text-xs">{{ pay.bank_reference || '—' }}</td>
+            <td class="px-4 py-3"><UiAppStatusPill :status="pay.status" /></td>
+            <td class="px-4 py-3 text-right tabular-money">US$ {{ pay.amount_base }}</td>
+            <td class="px-4 py-2 text-right">
+              <UiAppIconButton
+                v-if="isAdmin && pay.status === 'REPORTED'"
+                icon="check"
+                tone="success"
+                tooltip="Verificar pago y aplicar FIFO"
+                @click="verifyPayment(pay.id)"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <!-- TAB: ESTADOS DE CUENTA -->
+    <div v-else class="rounded-xl bg-surface-lowest border border-outline-variant overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-surface-low text-on-surface-variant text-xs uppercase">
+          <tr>
+            <th class="text-left px-4 py-3">Unidad</th>
+            <th class="text-right px-4 py-3">Alícuota</th>
+            <th class="text-left px-4 py-3">Vencimiento</th>
+            <th class="text-right px-4 py-3">Saldo</th>
+            <th class="text-right px-4 py-3">Recibo</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-outline-variant">
+          <tr v-for="s in statements" :key="s.unit_id">
+            <td class="px-4 py-3 font-mono font-medium">{{ s.unit_code }}</td>
+            <td class="px-4 py-3 text-right tabular-money text-xs">{{ Number(s.aliquot).toFixed(3) }} %</td>
+            <td class="px-4 py-3 text-xs">{{ s.oldest_unpaid_due_date ? String(s.oldest_unpaid_due_date).slice(0, 10) : 'Al día' }}</td>
+            <td class="px-4 py-3 text-right tabular-money font-semibold" :class="Number(s.balance) > 0 ? 'text-danger' : 'text-success'">
+              US$ {{ s.balance }}
+            </td>
+            <td class="px-4 py-2 text-right">
+              <UiAppIconButton
+                icon="receipt"
+                tone="primary"
+                tooltip="Ver / Exportar Recibo PDF y Excel"
+                @click="receiptUnitId = s.unit_id"
+              />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <UiUnitReceiptModal :unit-id="receiptUnitId" @close="receiptUnitId = null" />
+  </div>
+</template>

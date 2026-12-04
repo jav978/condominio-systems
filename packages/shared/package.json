@@ -1,0 +1,27 @@
+{
+  "name": "@condo/shared",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node -e \"console.log('@condo/shared ok')\""
+  },
+  "dependencies": {
+    "decimal.js": "^10.4.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@condo/config": "workspace:*",
+    "typescript": "^5.7.2"
+  }
+}

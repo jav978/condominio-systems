@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Design System: CondominioSystems — Nuxt UI Light & Dark (Emerald + Pure White) */
+:root {
+  --c-primary: 0 193 106;               /* #00C16A — Emerald */
+  --c-on-primary: 255 255 255;          /* #FFFFFF */
+  --c-primary-container: 16 185 129;    /* #10B981 */
+  --c-on-primary-container: 236 253 245;/* #ECFDF5 */
+
+  --c-secondary: 27 50 83;              /* #1B3253 — Navy Aracay */
+  --c-secondary-container: 186 143 85;  /* #BA8F55 — Gold Aracay */
+
+  --c-surface: 255 255 255;             /* #FFFFFF — Pure White canvas */
+  --c-surface-lowest: 255 255 255;      /* #FFFFFF */
+  --c-surface-low: 250 250 250;         /* #FAFAFA — Subtle sidebar/header */
+  --c-surface-container: 244 244 245;   /* #F4F4F5 */
+  --c-surface-high: 228 228 231;        /* #E4E4E7 */
+
+  --c-on-surface: 15 23 42;             /* #0F172A */
+  --c-on-surface-variant: 100 116 139;  /* #64748B */
+  --c-outline: 148 163 184;             /* #94A3B8 */
+  --c-outline-variant: 226 232 240;     /* #E2E8F0 — Crisp hairline border */
+
+  /* Semánticos — Modo Claro */
+  --c-error: 220 38 38;                 /* #DC2626 */
+  --c-on-error: 255 255 255;
+  --c-error-container: 254 226 226;     /* #FEE2E2 */
+  --c-on-error-container: 153 27 27;    /* #991B1B */
+
+  --c-success: 5 150 105;               /* #059669 */
+  --c-on-success: 255 255 255;
+  --c-success-container: 209 250 229;   /* #D1FAE5 */
+  --c-on-success-container: 6 95 70;    /* #065F46 */
+
+  --c-warning: 217 119 6;               /* #D97706 */
+  --c-on-warning: 255 255 255;
+  --c-warning-container: 254 243 199;   /* #FEF3C7 */
+  --c-on-warning-container: 146 64 14;  /* #92400E */
+
+  --c-info: 2 132 199;                  /* #0284C7 */
+  --c-info-container: 224 242 254;      /* #E0F2FE */
+  --c-on-info-container: 7 89 133;      /* #075985 */
+}
+
+.dark {
+  --c-primary: 52 211 153;              /* #34D399 */
+  --c-on-primary: 6 78 59;              /* #064E3B */
+  --c-primary-container: 16 185 129;    /* #10B981 */
+  --c-on-primary-container: 236 253 245;
+
+  --c-secondary: 147 197 253;
+  --c-secondary-container: 186 143 85;
+
+  --c-surface: 11 15 23;                /* #0B0F17 */
+  --c-surface-lowest: 15 23 42;         /* #0F172A */
+  --c-surface-low: 15 23 42;            /* #0F172A */
+  --c-surface-container: 24 33 52;      /* #182134 */
+  --c-surface-high: 30 41 59;           /* #1E293B */
+
+  --c-on-surface: 241 245 249;          /* #F1F5F9 */
+  --c-on-surface-variant: 148 163 184;  /* #94A3B8 */
+  --c-outline: 100 116 139;
+  --c-outline-variant: 30 41 59;        /* #1E293B */
+
+  --c-error: 248 113 113;
+  --c-on-error: 69 10 10;
+  --c-error-container: 127 29 29;
+  --c-on-error-container: 254 202 202;
+
+  --c-success: 52 211 153;
+  --c-on-success: 6 78 59;
+  --c-success-container: 6 78 59;
+  --c-on-success-container: 167 243 208;
+
+  --c-warning: 251 191 36;
+  --c-on-warning: 69 26 3;
+  --c-warning-container: 120 53 15;
+  --c-on-warning-container: 253 230 138;
+
+  --c-info: 56 189 248;
+  --c-info-container: 12 74 110;
+  --c-on-info-container: 186 230 253;
+}
+
+@layer base {
+  body {
+    @apply bg-surface text-on-surface font-sans antialiased;
+  }
+  .tabular-money {
+    @apply font-mono tabular-nums;
+  }
+}
+
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
+}

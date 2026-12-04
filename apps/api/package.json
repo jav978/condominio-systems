@@ -1,0 +1,48 @@
+{
+  "name": "@condo/api",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "db:migrate": "NODE_OPTIONS='--import tsx' knex --knexfile knexfile.ts migrate:latest",
+    "db:rollback": "NODE_OPTIONS='--import tsx' knex --knexfile knexfile.ts migrate:rollback",
+    "db:seed": "NODE_OPTIONS='--import tsx' knex --knexfile knexfile.ts seed:run",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.709.0",
+    "@aws-sdk/s3-request-presigner": "^3.709.0",
+    "@condo/shared": "workspace:*",
+    "@feathersjs/authentication": "^5.0.28",
+    "@feathersjs/authentication-local": "^5.0.28",
+    "@feathersjs/errors": "^5.0.28",
+    "@feathersjs/feathers": "^5.0.28",
+    "@feathersjs/knex": "^5.0.28",
+    "@feathersjs/koa": "^5.0.28",
+    "@feathersjs/schema": "^5.0.28",
+    "@feathersjs/socketio": "^5.0.28",
+    "@feathersjs/typebox": "^5.0.28",
+    "@koa/cors": "^5.0.0",
+    "bcryptjs": "^2.4.3",
+    "bullmq": "^5.28.0",
+    "dotenv": "^16.4.7",
+    "ioredis": "^5.4.2",
+    "knex": "^3.1.0",
+    "koa-helmet": "^7.0.2",
+    "pg": "^8.13.1",
+    "pino": "^9.5.0"
+  },
+  "devDependencies": {
+    "@condo/config": "workspace:*",
+    "@types/bcryptjs": "^2.4.6",
+    "@types/node": "^22.10.0",
+    "@types/pg": "^8.11.10",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  }
+}

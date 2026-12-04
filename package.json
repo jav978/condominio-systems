@@ -1,0 +1,32 @@
+{
+  "name": "condominio-systems",
+  "version": "0.1.0-alpha.0",
+  "private": true,
+  "packageManager": "pnpm@9.0.0",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=9.0.0"
+  },
+  "scripts": {
+    "dev": "turbo run dev --parallel",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "db:migrate": "pnpm --filter @condo/api db:migrate",
+    "db:rollback": "pnpm --filter @condo/api db:rollback",
+    "db:seed": "pnpm --filter @condo/api db:seed",
+    "docker:infra": "docker compose up -d minio mailpit",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "dev:check": "bash scripts/dev-check.sh",
+    "dev:launcher": "bash scripts/dev-launcher.sh",
+    "dev:free-ports": "bash scripts/dev-launcher.sh --free",
+    "dev:status": "bash scripts/dev-launcher.sh --status",
+    "dev:stop": "bash scripts/dev-launcher.sh --stop"
+  },
+  "devDependencies": {
+    "turbo": "^2.3.0",
+    "typescript": "^5.7.2"
+  }
+}
