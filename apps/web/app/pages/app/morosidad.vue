@@ -4,6 +4,8 @@ definePageMeta({ layout: 'admin', middleware: 'auth' });
 const api = useApi();
 const auth = useAuthStore();
 const toast = useToastStore();
+const { downloadDelinquencyPdf } = useDelinquencyPdf();
+const exportingPdf = ref(false);
 
 const activeTab = ref<'aging' | 'history' | 'emails'>('aging');
 const loading = ref(false);
@@ -30,6 +32,7 @@ const search = ref('');
 
 // Drawer de detalle histórico por apartamento
 const detailOpen = ref(false);
+useEscapeKey(() => { detailOpen.value = false; }, detailOpen);
 const detailLoading = ref(false);
 const detail = ref<any | null>(null);
 const receiptUnitId = ref<string | null>(null);
@@ -158,10 +161,26 @@ function exportDelinquencyExcel() {
   toast.success("Excel / CSV exportado", `${filteredRows.value.length} unidades incluidas con tasa BCV ${bcvRate.value.toFixed(4)}.`);
 }
 
-function exportDelinquencyPdf() {
-  if (import.meta.client) {
-    window.print();
-    toast.info("Vista PDF lista", "Selecciona Guardar como PDF en el diálogo de impresión.");
+async function exportDelinquencyPdf() {
+  if (!import.meta.client) return;
+  exportingPdf.value = true;
+  try {
+    const slug = auth.activeCondominium?.condominium_slug;
+    const condoName = auth.activeCondominium?.condominium_name || 'Condominio';
+    const logoUrl = slug === 'residencias-aracay' ? '/logos/residencias-aracay.jpg' : null;
+    await downloadDelinquencyPdf({
+      condominiumName: condoName,
+      logoUrl,
+      bcvRate: bcvRate.value,
+      kpis: kpis.value,
+      rows: filteredRows.value,
+      bucketLabel,
+    });
+    toast.success('PDF nativo descargado', `Reporte de morosidad tamaño Carta (${filteredRows.value.length} unidades).`);
+  } catch (err: any) {
+    toast.error('Error generando PDF', err?.message || 'No se pudo generar el reporte PDF.');
+  } finally {
+    exportingPdf.value = false;
   }
 }
 
@@ -239,8 +258,17 @@ async function openUnitDetail(unitId: string) {
   }
 }
 
+const eventValidation = useFormValidation(newEvent, {
+  promise_date: (v, f) =>
+    f.event_type === 'PAYMENT_PROMISE' && !String(v ?? '').trim()
+      ? 'Indica la fecha de compromiso de pago.'
+      : null,
+  notes: validators.required('El detalle de la gestión'),
+});
+
 async function saveEvent() {
   if (!detail.value?.summary?.unitId) return;
+  if (!eventValidation.validateAll()) return;
   savingAction.value = true;
   try {
     await api.request('/delinquency', {
@@ -257,6 +285,7 @@ async function saveEvent() {
     });
     toast.success('Gestión registrada', 'El evento quedó guardado en el histórico de morosidad.');
     newEvent.notes = '';
+    eventValidation.reset();
     await openUnitDetail(detail.value.summary.unitId);
   } catch (err: any) {
     toast.error('Error al registrar evento', err?.data?.message || 'Revisa los datos.');
@@ -524,8 +553,8 @@ onMounted(loadDelinquency);
     </div>
 
     <!-- MODAL DE HISTÓRICO POR APARTAMENTO -->
-    <div v-if="detailOpen" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 overflow-y-auto">
-      <div class="w-full max-w-3xl rounded-lg bg-surface-lowest dark:bg-surface-container border border-outline-variant shadow-xl overflow-hidden my-6">
+    <div v-if="detailOpen" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4" @click.self="detailOpen = false">
+      <div class="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-lg bg-surface-lowest dark:bg-surface-container border border-outline-variant shadow-xl overflow-hidden">
         <div class="px-5 py-4 border-b border-outline-variant flex items-center justify-between">
           <div>
             <h2 class="font-display text-lg font-bold">
@@ -572,26 +601,36 @@ onMounted(loadDelinquency);
           </div>
 
           <!-- Registrar gestión de cobranza -->
-          <form v-if="isAdmin" class="rounded border border-outline-variant bg-surface-low p-3 space-y-3" @submit.prevent="saveEvent">
+          <form v-if="isAdmin" novalidate class="rounded border border-outline-variant bg-surface-low p-3 space-y-3" @submit.prevent="saveEvent">
             <div class="text-xs font-semibold">Registrar Gestión de Cobranza / Promesa de Pago</div>
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 items-start">
               <select v-model="newEvent.event_type" class="rounded border border-outline-variant bg-surface-lowest px-2.5 py-1.5 text-xs">
                 <option value="PAYMENT_PROMISE">Promesa de pago</option>
                 <option value="NOTE">Nota de gestión</option>
                 <option value="REGULARIZED">Regularizado</option>
               </select>
-              <input
-                v-if="newEvent.event_type === 'PAYMENT_PROMISE'"
-                v-model="newEvent.promise_date"
-                type="date"
-                class="rounded border border-outline-variant bg-surface-lowest px-2.5 py-1.5 text-xs"
-              />
-              <input
-                v-model="newEvent.notes"
-                placeholder="Detalle / acuerdo con el propietario..."
-                required
-                class="rounded border border-outline-variant bg-surface-lowest px-2.5 py-1.5 text-xs sm:col-span-2"
-              />
+              <div v-if="newEvent.event_type === 'PAYMENT_PROMISE'">
+                <input
+                  v-model="newEvent.promise_date"
+                  type="date"
+                  :class="eventValidation.borderClass('promise_date')"
+                  class="w-full rounded border bg-surface-lowest px-2.5 py-1.5 text-xs"
+                  @blur="eventValidation.touch('promise_date')"
+                  @input="eventValidation.onInput('promise_date')"
+                />
+                <p v-if="eventValidation.errors.promise_date" class="mt-1 text-[11px] text-danger">{{ eventValidation.errors.promise_date }}</p>
+              </div>
+              <div class="sm:col-span-2">
+                <input
+                  v-model="newEvent.notes"
+                  placeholder="Detalle / acuerdo con el propietario... *"
+                  :class="eventValidation.borderClass('notes')"
+                  class="w-full rounded border bg-surface-lowest px-2.5 py-1.5 text-xs"
+                  @blur="eventValidation.touch('notes')"
+                  @input="eventValidation.onInput('notes')"
+                />
+                <p v-if="eventValidation.errors.notes" class="mt-1 text-[11px] text-danger">{{ eventValidation.errors.notes }}</p>
+              </div>
             </div>
             <div class="flex justify-end gap-2">
               <UiAppButton type="submit" size="sm" :loading="savingAction">Guardar gestión</UiAppButton>

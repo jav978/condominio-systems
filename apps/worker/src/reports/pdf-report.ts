@@ -36,8 +36,17 @@ export async function buildPdfReportBuffer(input: ReportTableInput): Promise<Buf
   );
 
   const docDefinition: TDocumentDefinitions = {
+    pageSize: 'LETTER',
+    pageOrientation: 'portrait',
     defaultStyle: { font: 'Helvetica', fontSize: 9, color: '#191C1E' },
-    pageMargins: [32, 40, 32, 40],
+    pageMargins: [36, 40, 36, 40],
+    watermark: {
+      text: input.condominiumName.toUpperCase(),
+      color: '#1B3253',
+      opacity: 0.07,
+      bold: true,
+      fontSize: 42,
+    },
     content: [
       { text: input.condominiumName, fontSize: 16, bold: true, color: '#1B3253' },
       { text: input.title, fontSize: 12, bold: true, margin: [0, 4, 0, 2] },

@@ -102,6 +102,14 @@ async function saveSetting(
   }
 }
 
+function saveBankAccount() {
+  return saveSetting('bank_account', bankSettingId, { ...bankForm }, savingBank, 'Datos de cobro guardados');
+}
+
+function saveBranding() {
+  return saveSetting('branding', brandingSettingId, { ...brandingForm }, savingBranding, 'Membrete guardado');
+}
+
 onMounted(load);
 </script>
 
@@ -122,9 +130,7 @@ onMounted(load);
       <!-- Columna izquierda (8 cols): Datos Bancarios, Pago Móvil, Efectivo US$ y Reglas -->
       <form
         class="lg:col-span-8 rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-6"
-        @submit.prevent="
-          saveSetting('bank_account', bankSettingId, { ...bankForm }, savingBank, 'Datos de cobro guardados')
-        "
+        @submit.prevent="saveBankAccount"
       >
         <!-- Bloque 1: Transferencia / Depósito -->
         <div class="space-y-4">
@@ -264,9 +270,7 @@ onMounted(load);
 
         <form
           class="rounded-xl bg-surface-lowest border border-outline-variant p-5 space-y-4"
-          @submit.prevent="
-            saveSetting('branding', brandingSettingId, { ...brandingForm }, savingBranding, 'Membrete guardado')
-          "
+          @submit.prevent="saveBranding"
         >
           <div class="flex items-center gap-2 border-b border-outline-variant pb-3">
             <div class="h-8 w-8 rounded-full bg-primary/10 text-primary flex items-center justify-center">

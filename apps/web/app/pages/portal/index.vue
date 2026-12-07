@@ -284,6 +284,17 @@ onMounted(() => {
           </div>
         </div>
 
+        <a
+          href="/ayuda/actores/propietario/"
+          target="_blank"
+          rel="noopener"
+          class="inline-flex items-center gap-1.5 rounded-md border border-outline-variant bg-surface-low px-2.5 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-container transition-colors"
+          title="Abrir Manual de Usuario del Propietario"
+        >
+          <Icon name="lucide:life-buoy" class="w-4 h-4" />
+          <span class="hidden sm:inline">Ayuda</span>
+        </a>
+
         <UiAppButton variant="secondary" size="sm" @click="toggleTheme">
           <span class="inline-flex items-center gap-1.5">
             <Icon :name="colorMode.value === 'dark' ? 'lucide:sun' : 'lucide:moon'" class="w-4 h-4" />

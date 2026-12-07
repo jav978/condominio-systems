@@ -215,14 +215,17 @@ async function handleLogout() {
 
       <!-- Enlaces secundarios y perfil de usuario -->
       <div class="p-2.5 border-t border-outline-variant space-y-2">
-        <div v-if="!sidebarCollapsed && isAdmin" class="space-y-0.5 pb-1">
-          <NuxtLink
-            to="/app/configuracion"
+        <div class="space-y-0.5 pb-1">
+          <a
+            href="/ayuda/"
+            target="_blank"
+            rel="noopener"
+            :title="sidebarCollapsed ? 'Manual de Usuario y Ayuda' : undefined"
             class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-on-surface-variant hover:bg-surface-container/70 hover:text-on-surface"
           >
-            <Icon name="lucide:life-buoy" class="w-3.5 h-3.5" />
-            <span>Soporte y Ayuda</span>
-          </NuxtLink>
+            <Icon name="lucide:life-buoy" class="w-3.5 h-3.5 shrink-0" />
+            <span v-if="!sidebarCollapsed">Manual y Ayuda</span>
+          </a>
         </div>
 
         <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-container/70">

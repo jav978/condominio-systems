@@ -1,0 +1,37 @@
+---
+title: Manual de Usuario — CondominioSystems
+description: Guía completa por ciclo de vida y tipo de usuario para operar CondominioSystems.
+template: splash
+hero:
+  tagline: Documentación oficial integrada del sistema. Aprende paso a paso desde el inicio de sesión hasta el cierre seguro, según tu rol.
+  actions:
+    - text: Empezar por el Ciclo de Vida
+      link: /ayuda/ciclo-de-vida/01-autenticacion/
+      icon: right-arrow
+    - text: Volver al Sistema
+      link: /app
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## Navega según tu Rol (Actor)
+
+<CardGrid stagger>
+  <Card title="Administrador (ADMIN / SUPER_ADMIN)" icon="setting">
+    Control total de unidades, alícuotas, CRM, gastos, facturación mensual, morosidad, reportes PDF con marca de agua y configuración.
+    [Ver guía del Administrador →](/ayuda/actores/administrador/)
+  </Card>
+  <Card title="Junta de Condominio (BOARD)" icon="approve-check">
+    Supervisión financiera, consulta de cartera morosa, auditoría inmutable y validación de gastos que superan el umbral de junta.
+    [Ver guía de Junta →](/ayuda/actores/junta/)
+  </Card>
+  <Card title="Operador Administrativo (STAFF)" icon="pencil">
+    Gestión operativa diaria del directorio de propietarios/proveedores, registro de unidades y seguimiento administrativo.
+    [Ver guía de Operador →](/ayuda/actores/operador/)
+  </Card>
+  <Card title="Propietario / Residente (OWNER)" icon="open-book">
+    Acceso exclusivo al Portal del Propietario (`/portal`): estado de cuenta en USD y Bs., Pago Móvil con QR y descarga de recibos PDF.
+    [Ver guía de Propietario →](/ayuda/actores/propietario/)
+  </Card>
+</CardGrid>

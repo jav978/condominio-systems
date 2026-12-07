@@ -57,7 +57,22 @@ async function loadTab() {
   }
 }
 
+const expenseValidation = useFormValidation(newExpense, {
+  description: validators.required('El concepto'),
+  issue_date: validators.required('La fecha'),
+  total: validators.minNumber(0.01, 'El monto'),
+});
+
+const periodValidation = useFormValidation(newPeriod, {
+  label: validators.required('La etiqueta del período'),
+  year: validators.numberRange(2000, 2100, 'El año'),
+  month: validators.numberRange(1, 12, 'El mes'),
+  due_date: validators.required('La fecha de vencimiento'),
+  reserve_pct: validators.numberRange(0, 50, 'El % de reserva', false),
+});
+
 async function createExpense() {
+  if (!expenseValidation.validateAll()) return;
   try {
     const rawNum = Math.abs(Number(newExpense.total));
     const signedTotal = newExpense.is_credit ? -rawNum : rawNum;
@@ -80,6 +95,7 @@ async function createExpense() {
     newExpense.description = '';
     newExpense.total = '';
     newExpense.is_credit = false;
+    expenseValidation.reset();
     await loadTab();
   } catch (err: any) {
     toast.error('Error al registrar gasto', err?.data?.message || 'Revisa los datos ingresados.');
@@ -98,9 +114,11 @@ async function voidExpense(e: any) {
 }
 
 async function createPeriod() {
+  if (!periodValidation.validateAll()) return;
   try {
     await api.request('/billing-periods', { method: 'POST', body: { ...newPeriod } });
     toast.success('Período creado', newPeriod.label);
+    periodValidation.reset();
     await loadTab();
   } catch (err: any) {
     toast.error('Error creando período', err?.data?.message || 'Verifica mes, año y fechas.');
@@ -216,31 +234,47 @@ onMounted(loadTab);
     <div v-if="activeTab === 'expenses'" class="space-y-4">
       <form
         v-if="isAdmin"
-        class="rounded-xl bg-surface-lowest border border-outline-variant p-4 grid grid-cols-1 md:grid-cols-6 gap-3 items-center"
+        novalidate
+        class="rounded-xl bg-surface-lowest border border-outline-variant p-4 grid grid-cols-1 md:grid-cols-6 gap-3 items-start"
         @submit.prevent="createExpense"
       >
-        <input
-          v-model="newExpense.description"
-          placeholder="Concepto (ej. SERVICIO VIGILANCIA o ABONO ALQUILER)"
-          required
-          class="md:col-span-2 rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm"
-        />
-        <input
-          v-model="newExpense.issue_date"
-          type="date"
-          required
-          class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm"
-        />
-        <input
-          v-model="newExpense.total"
-          type="number"
-          step="0.01"
-          min="0.01"
-          placeholder="Monto US$"
-          required
-          class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm tabular-money"
-        />
-        <label class="flex items-center gap-2 text-xs text-on-surface-variant px-1">
+        <div class="md:col-span-2">
+          <input
+            v-model="newExpense.description"
+            placeholder="Concepto (ej. SERVICIO VIGILANCIA o ABONO ALQUILER) *"
+            :class="expenseValidation.borderClass('description')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="expenseValidation.touch('description')"
+            @input="expenseValidation.onInput('description')"
+          />
+          <p v-if="expenseValidation.errors.description" class="mt-1 text-[11px] text-danger">{{ expenseValidation.errors.description }}</p>
+        </div>
+        <div>
+          <input
+            v-model="newExpense.issue_date"
+            type="date"
+            :class="expenseValidation.borderClass('issue_date')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="expenseValidation.touch('issue_date')"
+            @input="expenseValidation.onInput('issue_date')"
+          />
+          <p v-if="expenseValidation.errors.issue_date" class="mt-1 text-[11px] text-danger">{{ expenseValidation.errors.issue_date }}</p>
+        </div>
+        <div>
+          <input
+            v-model="newExpense.total"
+            type="number"
+            step="0.01"
+            min="0.01"
+            placeholder="Monto US$ *"
+            :class="expenseValidation.borderClass('total')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm tabular-money"
+            @blur="expenseValidation.touch('total')"
+            @input="expenseValidation.onInput('total')"
+          />
+          <p v-if="expenseValidation.errors.total" class="mt-1 text-[11px] text-danger">{{ expenseValidation.errors.total }}</p>
+        </div>
+        <label class="flex items-center gap-2 text-xs text-on-surface-variant px-1 py-2.5">
           <input v-model="newExpense.is_credit" type="checkbox" /> Crédito / Descuento (-)
         </label>
         <UiAppButton type="submit">+ Registrar</UiAppButton>
@@ -289,14 +323,70 @@ onMounted(loadTab);
     <div v-else-if="activeTab === 'periods'" class="space-y-4">
       <form
         v-if="isAdmin"
-        class="rounded-xl bg-surface-lowest border border-outline-variant p-4 grid grid-cols-2 md:grid-cols-6 gap-3"
+        novalidate
+        class="rounded-xl bg-surface-lowest border border-outline-variant p-4 grid grid-cols-2 md:grid-cols-6 gap-3 items-start"
         @submit.prevent="createPeriod"
       >
-        <input v-model="newPeriod.label" placeholder="Etiqueta" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
-        <input v-model.number="newPeriod.year" type="number" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
-        <input v-model.number="newPeriod.month" type="number" min="1" max="12" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
-        <input v-model="newPeriod.due_date" type="date" required class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
-        <input v-model.number="newPeriod.reserve_pct" type="number" min="0" max="50" placeholder="% Reserva" class="rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+        <div>
+          <input
+            v-model="newPeriod.label"
+            placeholder="Etiqueta *"
+            :class="periodValidation.borderClass('label')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="periodValidation.touch('label')"
+            @input="periodValidation.onInput('label')"
+          />
+          <p v-if="periodValidation.errors.label" class="mt-1 text-[11px] text-danger">{{ periodValidation.errors.label }}</p>
+        </div>
+        <div>
+          <input
+            v-model.number="newPeriod.year"
+            type="number"
+            :class="periodValidation.borderClass('year')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="periodValidation.touch('year')"
+            @input="periodValidation.onInput('year')"
+          />
+          <p v-if="periodValidation.errors.year" class="mt-1 text-[11px] text-danger">{{ periodValidation.errors.year }}</p>
+        </div>
+        <div>
+          <input
+            v-model.number="newPeriod.month"
+            type="number"
+            min="1"
+            max="12"
+            :class="periodValidation.borderClass('month')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="periodValidation.touch('month')"
+            @input="periodValidation.onInput('month')"
+          />
+          <p v-if="periodValidation.errors.month" class="mt-1 text-[11px] text-danger">{{ periodValidation.errors.month }}</p>
+        </div>
+        <div>
+          <input
+            v-model="newPeriod.due_date"
+            type="date"
+            :class="periodValidation.borderClass('due_date')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="periodValidation.touch('due_date')"
+            @input="periodValidation.onInput('due_date')"
+          />
+          <p v-if="periodValidation.errors.due_date" class="mt-1 text-[11px] text-danger">{{ periodValidation.errors.due_date }}</p>
+        </div>
+        <div>
+          <input
+            v-model.number="newPeriod.reserve_pct"
+            type="number"
+            min="0"
+            max="50"
+            placeholder="% Reserva"
+            :class="periodValidation.borderClass('reserve_pct')"
+            class="w-full rounded border bg-surface-low px-3 py-2 text-sm"
+            @blur="periodValidation.touch('reserve_pct')"
+            @input="periodValidation.onInput('reserve_pct')"
+          />
+          <p v-if="periodValidation.errors.reserve_pct" class="mt-1 text-[11px] text-danger">{{ periodValidation.errors.reserve_pct }}</p>
+        </div>
         <UiAppButton type="submit">+ Nuevo período</UiAppButton>
       </form>
 

@@ -7,6 +7,7 @@ const toast = useToastStore();
 
 const units = ref<any[]>([]);
 const modalOpen = ref(false);
+useEscapeKey(() => { modalOpen.value = false; }, modalOpen);
 const editingId = ref<string | null>(null);
 const receiptUnitId = ref<string | null>(null);
 const saving = ref(false);
@@ -18,6 +19,13 @@ const form = reactive({
   aliquot: '0',
   nonCommonOverdue: 0,
   nonCommonWater: 0,
+});
+
+const validation = useFormValidation(form, {
+  code: validators.required('El código de unidad'),
+  aliquot: validators.numberRange(0, 100, 'La alícuota'),
+  nonCommonOverdue: validators.minNumber(0, 'La factura vencida', false),
+  nonCommonWater: validators.minNumber(0, 'El consumo de agua', false),
 });
 
 const isAdmin = computed(() => ['SUPER_ADMIN', 'ADMIN'].includes(auth.activeRole));
@@ -43,6 +51,7 @@ async function load() {
 function openCreate() {
   editingId.value = null;
   Object.assign(form, { code: '', floor: '', type: 'OFFICE', aliquot: '0', nonCommonOverdue: 0, nonCommonWater: 0 });
+  validation.reset();
   modalOpen.value = true;
 }
 
@@ -57,10 +66,12 @@ function openEdit(u: any) {
     nonCommonOverdue: Number(nc.nonCommonOverdue || 0),
     nonCommonWater: Number(nc.nonCommonWater || 0),
   });
+  validation.reset();
   modalOpen.value = true;
 }
 
 async function saveUnit() {
+  if (!validation.validateAll()) return;
   saving.value = true;
   try {
     const payload = {
@@ -158,6 +169,7 @@ onMounted(load);
     <!-- Modal CRUD de Unidad -->
     <div v-if="modalOpen" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <form
+        novalidate
         class="w-full max-w-md rounded-lg bg-surface-lowest dark:bg-surface-container border border-outline-variant p-6 space-y-4"
         @submit.prevent="saveUnit"
       >
@@ -168,8 +180,15 @@ onMounted(load);
 
         <div class="grid grid-cols-2 gap-3">
           <div>
-            <label class="block text-xs text-on-surface-variant mb-1">Código (ej. 1-A)</label>
-            <input v-model="form.code" required class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono" />
+            <label class="block text-xs text-on-surface-variant mb-1">Código (ej. 1-A) *</label>
+            <input
+              v-model="form.code"
+              :class="validation.borderClass('code')"
+              class="w-full rounded border bg-surface-low px-3 py-2 text-sm font-mono"
+              @blur="validation.touch('code')"
+              @input="validation.onInput('code')"
+            />
+            <p v-if="validation.errors.code" class="mt-1 text-[11px] text-danger">{{ validation.errors.code }}</p>
           </div>
           <div>
             <label class="block text-xs text-on-surface-variant mb-1">Piso</label>
@@ -188,19 +207,50 @@ onMounted(load);
             </select>
           </div>
           <div>
-            <label class="block text-xs text-on-surface-variant mb-1">Alícuota (%)</label>
-            <input v-model="form.aliquot" type="number" step="0.001" min="0" max="100" required class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm tabular-money" />
+            <label class="block text-xs text-on-surface-variant mb-1">Alícuota (%) *</label>
+            <input
+              v-model="form.aliquot"
+              type="number"
+              step="0.001"
+              min="0"
+              max="100"
+              :class="validation.borderClass('aliquot')"
+              class="w-full rounded border bg-surface-low px-3 py-2 text-sm tabular-money"
+              @blur="validation.touch('aliquot')"
+              @input="validation.onInput('aliquot')"
+            />
+            <p v-if="validation.errors.aliquot" class="mt-1 text-[11px] text-danger">{{ validation.errors.aliquot }}</p>
           </div>
         </div>
 
         <div class="pt-2 border-t border-outline-variant grid grid-cols-2 gap-3">
           <div>
             <label class="block text-xs text-on-surface-variant mb-1">Factura Vencida (US$)</label>
-            <input v-model.number="form.nonCommonOverdue" type="number" step="0.01" min="0" class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm tabular-money" />
+            <input
+              v-model.number="form.nonCommonOverdue"
+              type="number"
+              step="0.01"
+              min="0"
+              :class="validation.borderClass('nonCommonOverdue')"
+              class="w-full rounded border bg-surface-low px-3 py-2 text-sm tabular-money"
+              @blur="validation.touch('nonCommonOverdue')"
+              @input="validation.onInput('nonCommonOverdue')"
+            />
+            <p v-if="validation.errors.nonCommonOverdue" class="mt-1 text-[11px] text-danger">{{ validation.errors.nonCommonOverdue }}</p>
           </div>
           <div>
             <label class="block text-xs text-on-surface-variant mb-1">Consumo de Agua (US$)</label>
-            <input v-model.number="form.nonCommonWater" type="number" step="0.01" min="0" class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm tabular-money" />
+            <input
+              v-model.number="form.nonCommonWater"
+              type="number"
+              step="0.01"
+              min="0"
+              :class="validation.borderClass('nonCommonWater')"
+              class="w-full rounded border bg-surface-low px-3 py-2 text-sm tabular-money"
+              @blur="validation.touch('nonCommonWater')"
+              @input="validation.onInput('nonCommonWater')"
+            />
+            <p v-if="validation.errors.nonCommonWater" class="mt-1 text-[11px] text-danger">{{ validation.errors.nonCommonWater }}</p>
           </div>
         </div>
 

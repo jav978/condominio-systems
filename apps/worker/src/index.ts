@@ -22,6 +22,9 @@ const db = knex({
 });
 
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+connection.on('error', (err) => {
+  logger.error({ err }, 'Error de conexión Redis en Worker');
+});
 const QUEUE_PREFIX = 'condo:bull';
 
 export const QUEUES = {
@@ -80,6 +83,9 @@ for (const w of [mailPollWorker, documentParseWorker, reportWorker, mailSendWork
   w.on('failed', (job, err) => {
     logger.error({ queue: w.name, jobId: job?.id, err }, 'Error en job de BullMQ');
   });
+  w.on('error', (err) => {
+    logger.error({ queue: w.name, err }, 'Error interno en worker BullMQ');
+  });
 }
 
 logger.info({ queues: Object.values(QUEUES), redisUrl }, 'CondominioSystems Worker iniciado');
@@ -97,6 +103,14 @@ async function shutdown() {
   await connection.quit();
   process.exit(0);
 }
+
+process.on('unhandledRejection', (reason) => {
+  logger.error({ err: reason }, 'Promesa rechazada no manejada (unhandledRejection) en Worker');
+});
+
+process.on('uncaughtException', (err) => {
+  logger.error({ err }, 'Excepción no capturada (uncaughtException) en Worker');
+});
 
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
