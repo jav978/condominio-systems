@@ -33,3 +33,5 @@ Thumbs.db
 docker/data/
 *.tsbuildinfo
 .astro/
+.vercel
+.env*

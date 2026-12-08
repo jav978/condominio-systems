@@ -123,8 +123,13 @@ export function createApp() {
     await next();
   });
 
-  // Endpoint de salud para Docker HEALTHCHECK y monitoreo
+  // Endpoint raíz para healthcheck de PaaS (Hugging Face Spaces, etc.)
   app.use(async (ctx, next) => {
+    if (ctx.path === '/' && ctx.method === 'GET') {
+      ctx.status = 200;
+      ctx.body = { status: 'ok', service: 'condominio-api', docs: '/docs', health: '/health' };
+      return;
+    }
     if (ctx.path === '/health' && ctx.method === 'GET') {
       let pgOk = false;
       let redisOk = false;
