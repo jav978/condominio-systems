@@ -46,6 +46,12 @@ async function guardExpensePatch(context: CondoHookContext) {
   const current = await db('expenses')
     .where({ id: String(context.id), condominium_id: context.params.condominiumId! })
     .first();
+  if (context.data?.number !== undefined && context.data.number !== current?.number) {
+    throw new BadRequest('El código correlativo anual de la factura/gasto es inmutable por auditoría.');
+  }
+  if (context.data) {
+    delete context.data.number;
+  }
   if (current?.status === 'BILLED') {
     throw new BadRequest('No se puede modificar un gasto que ya fue facturado en un período.');
   }

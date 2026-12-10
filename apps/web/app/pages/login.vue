@@ -18,19 +18,30 @@ const forgotMsg = ref('');
 const showDemoAccounts = computed(() => Boolean(config.public.showDemoAccounts));
 
 const demoAccounts = [
-  { label: 'Admin Aracay', role: 'ADMIN', email: 'admin.aracay@gmail.com' },
-  { label: 'Admin Torre Negrín', role: 'ADMIN', email: 'admin.torrenegrin@gmail.com' },
-  { label: 'Junta / Tesorero', role: 'BOARD', email: 'junta.torrenegrin@gmail.com' },
-  { label: 'Propietario', role: 'OWNER', email: 'propietario.torrenegrin@gmail.com' },
+  { label: 'Superadmin Global', role: 'SUPER_ADMIN', email: 'superadmin@condominio.local', pass: 'ChangeMe123!' },
+  { label: 'Admin Aracay', role: 'ADMIN', email: 'admin.aracay@gmail.com', pass: 'Condo2026!' },
+  { label: 'Admin Torre Negrín', role: 'ADMIN', email: 'admin.torrenegrin@gmail.com', pass: 'Condo2026!' },
+  { label: 'Junta / Tesorero', role: 'BOARD', email: 'junta.aracay@gmail.com', pass: 'Condo2026!' },
+  { label: 'Operador (Staff)', role: 'STAFF', email: 'operador.aracay@gmail.com', pass: 'Condo2026!' },
+  { label: 'Propietario Efectivo (2-D)', role: 'OWNER', email: 'propietario.aracay@gmail.com', pass: 'Condo2026!' },
+  { label: 'Propietario Capture (8-D)', role: 'OWNER', email: 'vecino.aracay@gmail.com', pass: 'Condo2026!' },
 ];
 
-function fillDemo(demoEmail: string) {
+function fillDemo(demoEmail: string, demoPass = 'Condo2026!') {
   email.value = demoEmail;
-  password.value = 'Condo2026!';
+  password.value = demoPass;
   errorMsg.value = '';
 }
 
+function stripSpaces(field: 'email' | 'password' | 'forgot') {
+  if (field === 'email') email.value = email.value.replace(/\s+/g, '');
+  else if (field === 'password') password.value = password.value.replace(/\s+/g, '');
+  else forgotEmail.value = forgotEmail.value.replace(/\s+/g, '');
+}
+
 async function submit() {
+  stripSpaces('email');
+  stripSpaces('password');
   errorMsg.value = '';
   loading.value = true;
   try {
@@ -93,6 +104,7 @@ async function submitForgot() {
         </div>
         <button
           type="button"
+          data-tooltip="Alternar entre modo claro y modo oscuro"
           class="px-2.5 py-1.5 rounded border border-outline-variant text-xs text-on-surface-variant hover:bg-surface-low shrink-0"
           @click="toggleTheme"
         >
@@ -120,6 +132,8 @@ async function submitForgot() {
             required
             placeholder="correo@ejemplo.com"
             autocomplete="email"
+            @keydown.space.prevent
+            @input="stripSpaces('email')"
             class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
@@ -143,6 +157,8 @@ async function submitForgot() {
             type="password"
             required
             autocomplete="current-password"
+            @keydown.space.prevent
+            @input="stripSpaces('password')"
             class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
@@ -178,6 +194,8 @@ async function submitForgot() {
             type="email"
             required
             autocomplete="email"
+            @keydown.space.prevent
+            @input="stripSpaces('email')"
             class="w-full rounded border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
@@ -202,7 +220,7 @@ async function submitForgot() {
             :key="acc.email"
             type="button"
             class="text-left p-2 rounded border border-outline-variant bg-surface-low hover:border-primary transition-colors"
-            @click="fillDemo(acc.email)"
+            @click="fillDemo(acc.email, acc.pass)"
           >
             <div class="text-xs font-semibold text-on-surface">{{ acc.label }}</div>
             <div class="text-[11px] font-mono text-on-surface-variant truncate">{{ acc.email }}</div>

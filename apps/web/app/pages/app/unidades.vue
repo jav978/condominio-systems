@@ -167,7 +167,7 @@ onMounted(load);
     </div>
 
     <!-- Modal CRUD de Unidad -->
-    <div v-if="modalOpen" class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4">
+    <div v-if="modalOpen" class="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4">
       <form
         novalidate
         class="w-full max-w-md rounded-lg bg-surface-lowest dark:bg-surface-container border border-outline-variant p-6 space-y-4"

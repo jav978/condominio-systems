@@ -19,7 +19,7 @@ class CondoJWTStrategy extends JWTStrategy {
       const redis = this.app?.get('redis') as Redis | undefined;
       try {
         const activeSid = await redis?.get(`session:active:${userId}`);
-        if (activeSid && activeSid !== tokenSid) {
+        if (!activeSid || activeSid !== tokenSid) {
           throw new NotAuthenticated(
             'Tu sesión fue cerrada porque iniciaste sesión en otra instancia o navegador.',
           );
@@ -45,8 +45,12 @@ class CondoAuthenticationService extends AuthenticationService {
 
 class CondoLocalStrategy extends LocalStrategy {
   override async authenticate(data: { email?: string; password?: string }, params: Params) {
-    const email = (data.email ?? '').trim().toLowerCase();
-    const password = data.password ?? '';
+    const rawEmail = String(data.email ?? '');
+    const password = String(data.password ?? '');
+    if (/\s/.test(rawEmail) || /\s/.test(password)) {
+      throw new NotAuthenticated('El correo y la contraseña no pueden contener espacios en blanco.');
+    }
+    const email = rawEmail.toLowerCase();
     const app = this.app!;
     const db = app.get('db') as Knex;
     const redis = app.get('redis') as Redis | undefined;
@@ -120,53 +124,67 @@ class CondoLocalStrategy extends LocalStrategy {
       throw new TooManyRequests('Cuenta temporalmente bloqueada por intentos fallidos.');
     }
 
-    const valid = await bcrypt.compare(password, user.password_hash);
+    const fetchMemberships = async (): Promise<MembershipInfo[]> => {
+      if (user.is_super_admin) {
+        const allCondos = await db('condominiums')
+          .where({ is_active: true })
+          .orderByRaw(
+            "CASE WHEN slug = 'residencias-aracay' THEN 0 WHEN slug = 'torre-negrin' THEN 1 ELSE 2 END, name ASC",
+          )
+          .select('id', 'name', 'slug');
+        return allCondos.map((c: { id: string; name: string; slug: string }) => ({
+          id: `super-${c.id}`,
+          condominium_id: c.id,
+          role: 'SUPER_ADMIN',
+          condominium_name: c.name,
+          condominium_slug: c.slug,
+        }));
+      }
+      return (await db('memberships as m')
+        .join('condominiums as c', 'c.id', 'm.condominium_id')
+        .where({ 'm.user_id': user.id, 'm.is_active': true, 'c.is_active': true })
+        .select(
+          'm.id',
+          'm.condominium_id',
+          'm.role',
+          'c.name as condominium_name',
+          'c.slug as condominium_slug',
+        )) as MembershipInfo[];
+    };
+
+    const [valid, memberships] = await Promise.all([
+      bcrypt.compare(password, user.password_hash),
+      fetchMemberships(),
+    ]);
+
     if (!valid) {
       await recordFailure(user.id);
       throw new NotAuthenticated('Credenciales inválidas.');
     }
 
-    // Limpiar contadores de error y registrar inicio de sesión
-    try {
-      await redis?.del(rateKey);
-    } catch {
-      // Ignorar fallo de Redis
-    }
+    const sessionId = crypto.randomUUID();
 
-    await db('users').where({ id: user.id }).update({
-      failed_login_count: 0,
-      locked_until: null,
-      last_login_at: new Date(),
-    });
-
-    const memberships = (await db('memberships as m')
-      .join('condominiums as c', 'c.id', 'm.condominium_id')
-      .where({ 'm.user_id': user.id, 'm.is_active': true, 'c.is_active': true })
-      .select(
-        'm.id',
-        'm.condominium_id',
-        'm.role',
-        'c.name as condominium_name',
-        'c.slug as condominium_slug',
-      )) as MembershipInfo[];
-
-    await db('audit_logs').insert({
-      user_id: user.id,
-      action: 'LOGIN',
-      entity: 'users',
-      entity_id: user.id,
-      ip,
-      user_agent: (condoParams.headers?.['user-agent'] as string | undefined) ?? null,
-      request_id: condoParams.requestId ?? null,
-    });
+    // Ejecutar actualización de sesión, limpieza de rate-limit y auditoría en paralelo (1 solo RTT)
+    await Promise.all([
+      redis?.del(rateKey).catch(() => {}),
+      redis?.set(`session:active:${user.id}`, sessionId, 'EX', 7 * 24 * 60 * 60).catch(() => {}),
+      db('users').where({ id: user.id }).update({
+        failed_login_count: 0,
+        locked_until: null,
+        last_login_at: new Date(),
+      }),
+      db('audit_logs').insert({
+        user_id: user.id,
+        action: 'LOGIN',
+        entity: 'users',
+        entity_id: user.id,
+        ip,
+        user_agent: (condoParams.headers?.['user-agent'] as string | undefined) ?? null,
+        request_id: condoParams.requestId ?? null,
+      }),
+    ]);
 
     const { password_hash: _ignored, ...safeUser } = user;
-    const sessionId = crypto.randomUUID();
-    try {
-      await redis?.set(`session:active:${user.id}`, sessionId, 'EX', 7 * 24 * 60 * 60);
-    } catch {
-      // Ignorar fallo de Redis en desarrollo
-    }
 
     return {
       authentication: { strategy: this.name ?? 'local' },

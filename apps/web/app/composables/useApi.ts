@@ -1,6 +1,7 @@
 export function useApi() {
   const config = useRuntimeConfig();
   const auth = useAuthStore();
+  const toast = useToastStore();
 
   async function request<T>(
     path: string,
@@ -18,16 +19,28 @@ export function useApi() {
         method: options.method ?? 'GET',
         body: options.body,
         query: options.query,
+        credentials: 'include',
         headers: buildHeaders(),
       });
     } catch (err: any) {
-      if (err?.statusCode === 401 && (await auth.refreshSession())) {
-        return await $fetch<T>(`${config.public.apiUrl}${path}`, {
-          method: options.method ?? 'GET',
-          body: options.body,
-          query: options.query,
-          headers: buildHeaders(),
-        });
+      const status = err?.status ?? err?.statusCode ?? err?.response?.status;
+      if (status === 401) {
+        const refreshed = await auth.refreshSession();
+        if (refreshed) {
+          return await $fetch<T>(`${config.public.apiUrl}${path}`, {
+            method: options.method ?? 'GET',
+            body: options.body,
+            query: options.query,
+            credentials: 'include',
+            headers: buildHeaders(),
+          });
+        }
+        const apiMsg = err?.data?.message || err?.response?._data?.message;
+        auth.clearSession();
+        if (import.meta.client && window.location.pathname !== '/login') {
+          toast.warning('Sesión finalizada', apiMsg || 'Por seguridad, inicia sesión nuevamente.');
+          await navigateTo('/login', { replace: true });
+        }
       }
       throw err;
     }

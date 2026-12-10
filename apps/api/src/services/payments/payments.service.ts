@@ -11,6 +11,23 @@ import { auditLog } from '../../hooks/audit.js';
 import { authorize } from '../../hooks/authorize.js';
 import { tenantScope } from '../../hooks/tenant-scope.js';
 import type { CondoHookContext, CondoParams } from '../../types.js';
+import { resolveOwnerUnitIds } from '../charges/charges.service.js';
+
+
+async function scopeOwnerPayments(context: CondoHookContext) {
+  const role = context.params.membershipRole;
+  if (role !== 'OWNER' && role !== 'RESIDENT') return context;
+  const db = context.app.get('db') as Knex;
+  const unitIds = await resolveOwnerUnitIds(
+    db,
+    context.params.condominiumId!,
+    context.params.user?.id,
+    context.params.user?.email,
+  );
+  const query = (context.params.query ??= {});
+  query.unit_id = unitIds.length === 1 ? unitIds[0] : unitIds.length > 1 ? { $in: unitIds } : '00000000-0000-0000-0000-000000000000';
+  return context;
+}
 
 async function preparePaymentCreate(context: CondoHookContext) {
   const db = context.app.get('db') as Knex;
@@ -33,6 +50,9 @@ async function preparePaymentCreate(context: CondoHookContext) {
 class PaymentsService extends KnexService {
   override async patch(id: Id | null, data: Record<string, any>, params?: Params) {
     if (!id || !data?.action) {
+      if (data?.number !== undefined) {
+        throw new BadRequest('El código correlativo anual del pago es inmutable por auditoría.');
+      }
       return super.patch(id, data, params);
     }
     const db = this.options.Model as Knex;
@@ -71,7 +91,7 @@ export function registerPaymentsService(app: Application) {
   app.service('payments').hooks({
     before: {
       all: [authenticate('jwt'), tenantScope()],
-      find: [authorize({ roles: ['ADMIN', 'BOARD', 'OWNER'] })],
+      find: [authorize({ roles: ['ADMIN', 'BOARD', 'OWNER'] }), scopeOwnerPayments],
       get: [authorize({ roles: ['ADMIN', 'BOARD', 'OWNER'] })],
       create: [authorize({ roles: ['ADMIN', 'OWNER'] }), preparePaymentCreate],
       patch: [authorize({ roles: ['ADMIN'] })],

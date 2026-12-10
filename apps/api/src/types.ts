@@ -6,7 +6,7 @@ import type { Redis } from 'ioredis';
 export interface MembershipInfo {
   id: string;
   condominium_id: string;
-  role: MembershipRole;
+  role: MembershipRole | 'SUPER_ADMIN';
   condominium_name?: string;
   condominium_slug?: string;
 }

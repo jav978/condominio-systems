@@ -65,6 +65,7 @@ function buildQrPayload(receipt: any): string {
       `Telefono: ${c.pagoMovilPhone || ''}`,
       `RIF/CI: ${c.pagoMovilDocId || c.taxId}`,
     ];
+    if (receipt.invoiceNumber) lines.push(`Factura: ${receipt.invoiceNumber}`);
     if (receipt.totalToPayVes) lines.push(`Monto Ref: Bs. ${receipt.totalToPayVes}`);
     if (c.paymentEmail) lines.push(`Comprobante: ${c.paymentEmail}`);
     return lines.join('\n');
@@ -75,6 +76,7 @@ function buildQrPayload(receipt: any): string {
     `Cuenta: ${c.accountNumber}`,
     `RIF: ${c.taxId}`,
   ];
+  if (receipt.invoiceNumber) lines.push(`Factura: ${receipt.invoiceNumber}`);
   if (receipt.totalToPayUsd) lines.push(`Monto Ref: US$ ${receipt.totalToPayUsd}`);
   if (c.paymentEmail) lines.push(`Comprobante: ${c.paymentEmail}`);
   return lines.join('\n');
@@ -198,9 +200,17 @@ export function useReceiptPdf() {
     }
     headerLeftColumns.push({
       stack: [
-        { text: String(c.name || '').toUpperCase(), fontSize: 12, bold: true, color: '#1B3253' },
-        { text: `R.I.F.: ${c.taxId || '—'}`, fontSize: 8.5, bold: true, margin: [0, 2, 0, 0] },
+        { text: String(c.legalName || c.name || '').toUpperCase(), fontSize: 12, bold: true, color: '#1B3253' },
+        {
+          text: `R.I.F.: ${c.taxId || '—'}${c.legalEntityType ? ' · ' + c.legalEntityType : ''}`,
+          fontSize: 8.5,
+          bold: true,
+          margin: [0, 2, 0, 0],
+        },
         { text: `${c.address || ''}${c.city ? ' · ' + c.city : ''}`, fontSize: 8, color: '#4B5563', margin: [0, 1, 0, 0] },
+        ...(c.registryInfo
+          ? [{ text: `Protocolización: ${c.registryInfo}`, fontSize: 7.2, color: '#6B7280', margin: [0, 1, 0, 0] }]
+          : []),
         {
           text: 'RELACIÓN DE GASTOS DE CONDOMINIO',
           fontSize: 9,
@@ -260,9 +270,9 @@ export function useReceiptPdf() {
       background: logoWatermarkUrl
         ? () => ({
             image: logoWatermarkUrl,
-            width: 260,
+            width: 315,
             alignment: 'center',
-            margin: [0, 260, 0, 0],
+            margin: [0, 195, 0, 0],
           })
         : undefined,
       content: [
@@ -271,10 +281,22 @@ export function useReceiptPdf() {
           columns: [
             { columns: headerLeftColumns, width: '*' },
             {
-              width: 170,
+              width: 192,
               table: {
-                widths: [65, '*'],
+                widths: [68, '*'],
                 body: [
+                  [
+                    { text: 'N° FACTURA', bold: true, fillColor: '#1B3253', color: '#FFFFFF', fontSize: 8 },
+                    { text: String(receipt.invoiceNumber || '—'), alignment: 'right', bold: true, color: '#1B3253', fontSize: 8 },
+                  ],
+                  ...(receipt.auditControlCode
+                    ? [
+                        [
+                          { text: 'CONTROL', bold: true, fillColor: '#F3F4F6', fontSize: 7.2 },
+                          { text: String(receipt.auditControlCode), alignment: 'right', fontSize: 7.2, color: '#374151' },
+                        ],
+                      ]
+                    : []),
                   [
                     { text: 'PERÍODO', bold: true, fillColor: '#F3F4F6', fontSize: 8 },
                     { text: cleanDate, alignment: 'right', fontSize: 8 },

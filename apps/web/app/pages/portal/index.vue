@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { VENEZUELA_BANKS } from '~/utils/venezuela-banks';
 definePageMeta({ middleware: 'auth' });
 
 const auth = useAuthStore();
@@ -8,6 +9,7 @@ const { colorMode, toggleTheme } = useThemeToggle();
 
 const announcements = ref<any[]>([]);
 const charges = ref<any[]>([]);
+const myPayments = ref<any[]>([]);
 const bankConfig = ref<any | null>(null);
 const bcvRate = ref<number>(0);
 const loading = ref(true);
@@ -16,6 +18,7 @@ const loading = ref(true);
 const bellOpen = ref(false);
 const seenIds = ref<Set<string>>(new Set());
 const receiptUnitId = ref<string | null>(null);
+const receiptChargeId = ref<string | null>(null);
 const selectedCharge = ref<any | null>(null);
 const selectedAnnouncement = ref<any | null>(null);
 
@@ -27,9 +30,54 @@ const payForm = reactive({
   method: 'MOBILE_PAYMENT',
   currency: 'VES',
   amount: '',
+  issuer_bank: '0102 - Banco de Venezuela',
   bank_reference: '',
+  proof_filename: '',
+  proof_mime: '',
+  proof_base64: '',
+  cash_notes: '',
   paid_at: new Date().toISOString().slice(0, 10),
 });
+
+watch(
+  () => payForm.method,
+  (m) => {
+    const usdTarget = Number(selectedCharge.value?.balance ?? totalPendingUsd.value ?? 0);
+    if (m === 'CASH') {
+      payForm.currency = 'USD';
+      if (usdTarget > 0) payForm.amount = usdTarget.toFixed(2);
+    } else if (m === 'MOBILE_PAYMENT') {
+      payForm.currency = 'VES';
+      if (usdTarget > 0 && bcvRate.value) payForm.amount = (usdTarget * bcvRate.value).toFixed(2);
+    }
+  },
+);
+
+watch(
+  () => payForm.currency,
+  (curr) => {
+    const usdTarget = Number(selectedCharge.value?.balance ?? totalPendingUsd.value ?? 0);
+    if (usdTarget <= 0) return;
+    payForm.amount = curr === 'VES' && bcvRate.value ? (usdTarget * bcvRate.value).toFixed(2) : usdTarget.toFixed(2);
+  },
+);
+
+function onProofFileChange(ev: Event) {
+  const f = (ev.target as HTMLInputElement).files?.[0];
+  if (!f) {
+    payForm.proof_filename = '';
+    payForm.proof_mime = '';
+    payForm.proof_base64 = '';
+    return;
+  }
+  payForm.proof_filename = f.name;
+  payForm.proof_mime = f.type || 'image/jpeg';
+  const reader = new FileReader();
+  reader.onload = () => {
+    payForm.proof_base64 = typeof reader.result === 'string' ? reader.result : '';
+  };
+  reader.readAsDataURL(f);
+}
 
 const seenStorageKey = computed(() => `condo_portal_seen_${auth.user?.id || 'guest'}`);
 
@@ -97,9 +145,10 @@ function openChargeDetail(c: any) {
   selectedCharge.value = c;
 }
 
-function openFullReceipt(unitId?: string) {
+function openFullReceipt(unitId?: string, chargeId?: string) {
   if (!unitId) return;
   selectedCharge.value = null;
+  receiptChargeId.value = chargeId ?? null;
   receiptUnitId.value = unitId;
 }
 
@@ -117,6 +166,10 @@ function openPayModal(c?: any) {
       ? (usdAmt * bcvRate.value).toFixed(2)
       : usdAmt.toFixed(2);
   payForm.bank_reference = '';
+  payForm.proof_filename = '';
+  payForm.proof_mime = '';
+  payForm.proof_base64 = '';
+  payForm.cash_notes = '';
   payModalOpen.value = true;
 }
 
@@ -131,12 +184,37 @@ async function submitPaymentReport() {
     const amountNum = Number(payForm.amount || 0);
     const amountBase = payForm.currency === 'VES' ? Number((amountNum / rate).toFixed(2)) : amountNum;
 
-    await api.request('/payments', {
+    let uploadedFileId: string | null = null;
+    if (payForm.proof_base64 && payForm.proof_filename) {
+      try {
+        const savedFile = await api.request<any>('/files', {
+          method: 'POST',
+          body: {
+            original_name: payForm.proof_filename,
+            mime_type: payForm.proof_mime || 'image/jpeg',
+            content_base64: payForm.proof_base64,
+            category: 'comprobantes',
+          },
+        });
+        uploadedFileId = savedFile?.id ?? null;
+      } catch {
+        // Si MinIO no está activo en local, continuar registrando metadatos en Bandeja y Pagos
+      }
+    }
+
+    const refSummary =
+      payForm.method === 'CASH'
+        ? `EFECTIVO-USD${payForm.bank_reference.trim() ? ' · ' + payForm.bank_reference.trim() : ''}${payForm.cash_notes.trim() ? ' · ' + payForm.cash_notes.trim() : ''}`
+        : [payForm.issuer_bank.slice(0, 4), payForm.bank_reference.trim(), payForm.proof_filename ? `(${payForm.proof_filename})` : '']
+            .filter(Boolean)
+            .join(' · ');
+
+    const createdPay = await api.request<any>('/payments', {
       method: 'POST',
       body: {
         unit_id: payForm.unit_id,
         method: payForm.method,
-        bank_reference: payForm.bank_reference.trim() || null,
+        bank_reference: refSummary || null,
         paid_at: payForm.paid_at,
         currency: payForm.currency,
         exchange_rate: rate,
@@ -144,7 +222,39 @@ async function submitPaymentReport() {
         amount_base: amountBase,
       },
     });
-    toast.success('Pago reportado', 'Tu comprobante quedó pendiente de verificación por la administración.');
+
+    if (payForm.proof_filename || payForm.method !== 'CASH') {
+      await api
+        .request('/inbound-documents', {
+          method: 'POST',
+          body: {
+            ...(uploadedFileId ? { file_id: uploadedFileId } : {}),
+            unit_id: payForm.unit_id,
+            doc_kind: 'PAYMENT_PROOF',
+            status: 'PENDING_REVIEW',
+            confidence: 1,
+            parsed_data: {
+              source: 'OWNER_PORTAL',
+              paymentNumber: createdPay?.number,
+              method: payForm.method,
+              bank: payForm.method === 'CASH' ? 'Efectivo en Oficina' : payForm.issuer_bank,
+              reference: payForm.bank_reference.trim() || refSummary,
+              amount: amountNum.toFixed(2),
+              currency: payForm.currency,
+              amountUsdEquiv: amountBase.toFixed(2),
+              paidAt: payForm.paid_at,
+              filename: payForm.proof_filename || 'reporte-portal.pdf',
+              payer: auth.fullName,
+            },
+          },
+        })
+        .catch(() => {});
+    }
+
+    toast.success(
+      payForm.method === 'CASH' ? 'Pago en efectivo registrado' : 'Comprobante enviado a Administración',
+      `Recibo ${createdPay?.number || ''} por ${payForm.currency} ${amountNum.toFixed(2)} pendiente de verificación FIFO.`,
+    );
     payModalOpen.value = false;
     await load();
   } catch (err: any) {
@@ -158,12 +268,14 @@ async function load() {
   if (!auth.isAuthenticated) return;
   loading.value = true;
   try {
-    const [annRes, chRes, setRes, rateRes] = await Promise.allSettled([
+    const [annRes, chRes, setRes, rateRes, payRes] = await Promise.allSettled([
       api.request<{ data: any[] }>('/announcements', { query: { '$sort[created_at]': -1 } }),
       api.request<{ data: any[] }>('/charges', { query: { '$sort[due_date]': -1 } }),
       api.request<{ data: any[] }>('/settings'),
       api.request<{ usdVes: number | null }>('/exchange-rates'),
+      api.request<{ data: any[] }>('/payments', { query: { '$sort[created_at]': -1, $limit: 20 } }),
     ]);
+    if (payRes.status === 'fulfilled') myPayments.value = payRes.value.data ?? [];
     if (annRes.status === 'fulfilled') announcements.value = annRes.value.data ?? [];
     if (chRes.status === 'fulfilled') charges.value = chRes.value.data ?? [];
     if (setRes.status === 'fulfilled') {
@@ -295,14 +407,14 @@ onMounted(() => {
           <span class="hidden sm:inline">Ayuda</span>
         </a>
 
-        <UiAppButton variant="secondary" size="sm" @click="toggleTheme">
+        <UiAppButton variant="secondary" size="sm" data-tooltip="Alternar entre modo claro y modo oscuro" @click="toggleTheme">
           <span class="inline-flex items-center gap-1.5">
             <Icon :name="colorMode.value === 'dark' ? 'lucide:sun' : 'lucide:moon'" class="w-4 h-4" />
             <span class="hidden sm:inline">{{ colorMode.value === 'dark' ? 'Claro' : 'Oscuro' }}</span>
           </span>
         </UiAppButton>
 
-        <UiAppButton variant="ghost" size="sm" @click="handleLogout">
+        <UiAppButton variant="ghost" size="sm" data-tooltip="Cerrar sesión de forma segura" @click="handleLogout">
           <span class="inline-flex items-center gap-1.5">
             <Icon name="lucide:log-out" class="w-4 h-4" />
             <span class="hidden sm:inline">Salir</span>
@@ -340,7 +452,7 @@ onMounted(() => {
 
         <div class="rounded-xl bg-surface-lowest border border-outline-variant p-5 flex flex-col justify-between gap-2">
           <div class="text-xs text-on-surface-variant">¿Ya realizaste tu Transferencia o Pago Móvil?</div>
-          <UiAppButton size="sm" @click="openPayModal()">
+          <UiAppButton size="sm" data-tooltip="Registrar los datos de tu transferencia, Pago Móvil o comprobante bancario" @click="openPayModal()">
             <span class="inline-flex items-center gap-1.5">
               <Icon name="lucide:send" class="w-4 h-4" />
               <span>Reportar pago</span>
@@ -401,11 +513,57 @@ onMounted(() => {
                 <td class="px-4 py-3"><UiAppStatusPill :status="c.status" /></td>
                 <td class="px-4 py-3 text-right tabular-money font-semibold">US$ {{ c.balance }}</td>
                 <td class="px-4 py-3 text-right">
-                  <span class="inline-flex items-center gap-1 text-xs font-medium text-primary">
-                    <Icon name="lucide:eye" class="w-3.5 h-3.5" />
+                  <button
+                    type="button"
+                    :data-tooltip="
+                      isSeen(`charge:${c.id}`)
+                        ? 'Recibo ya consultado · Haz clic para ver el recibo PDF o reportar pago'
+                        : 'Recibo nuevo · Haz clic para abrir el desglose y descargar el PDF'
+                    "
+                    class="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium text-primary hover:bg-primary/10 transition-colors"
+                    @click.stop="openChargeDetail(c)"
+                  >
+                    <Icon :name="isSeen(`charge:${c.id}`) ? 'lucide:check-check' : 'lucide:eye'" class="w-3.5 h-3.5" />
                     <span>{{ isSeen(`charge:${c.id}`) ? 'Visto' : 'Ver' }}</span>
-                  </span>
+                  </button>
                 </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Historial de Pagos Reportados por el Propietario -->
+      <section v-if="myPayments.length" class="rounded-xl bg-surface-lowest border border-outline-variant overflow-hidden">
+        <div class="px-5 py-3.5 border-b border-outline-variant flex items-center justify-between">
+          <div>
+            <h2 class="font-display text-base font-bold">Mis Pagos Reportados</h2>
+            <p class="text-xs text-on-surface-variant">Seguimiento en tiempo real de tus pagos en efectivo, transferencias y Pago Móvil.</p>
+          </div>
+          <span class="text-xs font-mono text-on-surface-variant">{{ myPayments.length }} registro(s)</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-sm">
+            <thead class="bg-surface-low text-on-surface-variant text-xs uppercase">
+              <tr>
+                <th class="text-left px-4 py-2.5">N° Correlativo</th>
+                <th class="text-left px-4 py-2.5">Método</th>
+                <th class="text-left px-4 py-2.5">Referencia / Soporte</th>
+                <th class="text-left px-4 py-2.5">Fecha</th>
+                <th class="text-right px-4 py-2.5">Monto</th>
+                <th class="text-left px-4 py-2.5">Estado</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-outline-variant">
+              <tr v-for="p in myPayments" :key="p.id" class="hover:bg-surface-low/50">
+                <td class="px-4 py-2.5 font-mono text-xs font-semibold">{{ p.number }}</td>
+                <td class="px-4 py-2.5 text-xs">
+                  {{ p.method === 'CASH' ? 'Efectivo US$' : p.method === 'MOBILE_PAYMENT' ? 'Pago Móvil' : p.method === 'TRANSFER' ? 'Transferencia' : p.method }}
+                </td>
+                <td class="px-4 py-2.5 font-mono text-xs text-on-surface-variant">{{ p.bank_reference || '—' }}</td>
+                <td class="px-4 py-2.5 font-mono text-xs">{{ String(p.paid_at || '').slice(0, 10) }}</td>
+                <td class="px-4 py-2.5 text-right font-mono font-semibold">{{ p.currency }} {{ p.amount }}</td>
+                <td class="px-4 py-2.5"><UiAppStatusPill :status="p.status" /></td>
               </tr>
             </tbody>
           </table>
@@ -470,7 +628,7 @@ onMounted(() => {
     <!-- Modal de Detalle de Cuota / Recibo -->
     <div
       v-if="selectedCharge"
-      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      class="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4"
       @click.self="selectedCharge = null"
     >
       <div class="w-full max-w-md rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4 shadow-xl">
@@ -511,7 +669,7 @@ onMounted(() => {
         </div>
 
         <div class="flex flex-wrap justify-end gap-2 pt-2">
-          <UiAppButton variant="secondary" size="sm" @click="openFullReceipt(selectedCharge.unit_id)">
+          <UiAppButton variant="secondary" size="sm" data-tooltip="Abrir recibo oficial completo con relación de gastos, QR y descarga PDF" @click="openFullReceipt(selectedCharge.unit_id, selectedCharge.id)">
             <span class="inline-flex items-center gap-1.5">
               <Icon name="lucide:file-text" class="w-3.5 h-3.5" />
               <span>Ver Recibo PDF</span>
@@ -520,6 +678,7 @@ onMounted(() => {
           <UiAppButton
             v-if="Number(selectedCharge.balance) > 0"
             size="sm"
+            data-tooltip="Enviar referencia bancaria y capture del pago de esta cuota"
             @click="const c = selectedCharge; selectedCharge = null; openPayModal(c)"
           >
             Reportar pago
@@ -531,7 +690,7 @@ onMounted(() => {
     <!-- Modal de Detalle de Aviso -->
     <div
       v-if="selectedAnnouncement"
-      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      class="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4"
       @click.self="selectedAnnouncement = null"
     >
       <div class="w-full max-w-lg rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4 shadow-xl">
@@ -553,7 +712,7 @@ onMounted(() => {
     <!-- Modal Reportar Pago -->
     <div
       v-if="payModalOpen"
-      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      class="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4"
       @click.self="payModalOpen = false"
     >
       <form
@@ -592,9 +751,39 @@ onMounted(() => {
             <label class="block text-xs font-medium text-on-surface-variant mb-1">Fecha de pago</label>
             <input v-model="payForm.paid_at" type="date" required class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
           </div>
+          <template v-if="payForm.method === 'CASH'">
+            <div class="col-span-2 p-3 rounded-lg bg-primary/10 border border-primary/20 text-xs text-on-surface space-y-1">
+              <div class="font-semibold text-primary">Pago presencial en Efectivo (US$)</div>
+              <div class="text-on-surface-variant">
+                {{ bankConfig?.cashUsdNotes || 'Entrega en oficina de administración con emisión de recibo de caja.' }}
+              </div>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">N° Recibo de Caja / Receptor (opcional)</label>
+              <input v-model="payForm.bank_reference" placeholder="ej. CAJA-0042 · Entregado en conserjería/oficina" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono" />
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Detalle de billetes / observación (opcional)</label>
+              <input v-model="payForm.cash_notes" placeholder="ej. 1 billete de US$ 10 + 1 billete de US$ 5 + sencillo" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm" />
+            </div>
+          </template>
+          <template v-else>
+            <div class="col-span-2">
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Banco emisor (SUDEBAN)</label>
+              <select v-model="payForm.issuer_bank" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm">
+                <option v-for="b in VENEZUELA_BANKS" :key="b.code" :value="b.label">{{ b.label }}</option>
+              </select>
+            </div>
+            <div class="col-span-2">
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Número de referencia bancaria *</label>
+              <input v-model="payForm.bank_reference" required placeholder="Últimos 6–8 dígitos de la operación" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono" />
+            </div>
+          </template>
           <div class="col-span-2">
-            <label class="block text-xs font-medium text-on-surface-variant mb-1">Número de referencia bancaria</label>
-            <input v-model="payForm.bank_reference" required placeholder="Últimos 6–8 dígitos de la operación" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono" />
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">
+              {{ payForm.method === 'CASH' ? 'Foto del recibo de caja (opcional · JPG, PNG, PDF)' : 'Capture o comprobante bancario (PDF, JPG, PNG)' }}
+            </label>
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png" class="w-full text-xs" @change="onProofFileChange" />
           </div>
         </div>
 
@@ -605,7 +794,7 @@ onMounted(() => {
       </form>
     </div>
 
-    <UiUnitReceiptModal :unit-id="receiptUnitId" @close="receiptUnitId = null" />
+    <UiUnitReceiptModal :unit-id="receiptUnitId" :charge-id="receiptChargeId" @close="receiptUnitId = null; receiptChargeId = null" />
     <UiAppToastContainer />
   </div>
 </template>

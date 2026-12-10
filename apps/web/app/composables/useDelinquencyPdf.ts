@@ -146,13 +146,48 @@ export function useDelinquencyPdf() {
       background: logoWatermarkUrl
         ? () => ({
             image: logoWatermarkUrl,
-            width: 260,
+            width: 315,
             alignment: 'center',
-            margin: [0, 260, 0, 0],
+            margin: [0, 195, 0, 0],
           })
         : undefined,
       content: [
-        { columns: headerColumns },
+        {
+          columns: [
+            { columns: headerColumns, width: '*' },
+            {
+              width: 165,
+              table: {
+                widths: [62, '*'],
+                body: [
+                  [
+                    { text: 'REPORTE N°', bold: true, fillColor: '#1B3253', color: '#FFFFFF', fontSize: 7.5 },
+                    {
+                      text: `MOR-${today.slice(0, 4)}-${today.slice(5, 7)}${today.slice(8, 10)}`,
+                      alignment: 'right',
+                      bold: true,
+                      color: '#1B3253',
+                      fontSize: 7.5,
+                    },
+                  ],
+                  [
+                    { text: 'EMISIÓN', bold: true, fillColor: '#F3F4F6', fontSize: 7.5 },
+                    { text: today, alignment: 'right', fontSize: 7.5 },
+                  ],
+                ],
+              },
+              layout: {
+                hLineColor: () => '#374151',
+                vLineColor: () => '#374151',
+                paddingTop: () => 3,
+                paddingBottom: () => 3,
+                paddingLeft: () => 4,
+                paddingRight: () => 4,
+              },
+            },
+          ],
+          columnGap: 10,
+        },
         {
           canvas: [{ type: 'line', x1: 0, y1: 6, x2: 544, y2: 6, lineWidth: 1.5, lineColor: '#1B3253' }],
           margin: [0, 4, 0, 10],

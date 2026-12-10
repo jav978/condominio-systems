@@ -11,13 +11,18 @@ const { colorMode, toggleTheme } = useThemeToggle();
 const mobileMenuOpen = ref(false);
 const sidebarCollapsed = ref(false);
 const quickMenuOpen = ref(false);
+const notifMenuOpen = ref(false);
+const canSeeNotifications = computed(() => ['SUPER_ADMIN', 'ADMIN', 'BOARD'].includes(auth.activeRole));
+const api = useApi();
 const searchOpen = ref(false);
 const searchQuery = ref('');
+const searchLoading = ref(false);
+const searchEntities = ref<Array<{ id: string; group: string; label: string; sub: string; icon: string; to?: string; condoId?: string }>>([]);
 
 const navItems = computed(() =>
   ADMIN_NAV_ITEMS.filter((item) => item.roles.includes(auth.activeRole)).map((item) => ({
     ...item,
-    badge: item.hasBadge ? () => auth.pendingDocumentsCount : undefined,
+    badge: item.hasBadge ? () => auth.inboxBadgeCount : undefined,
   })),
 );
 
@@ -25,6 +30,86 @@ const filteredSearchItems = computed(() => {
   const q = searchQuery.value.trim().toLowerCase();
   if (!q) return navItems.value;
   return navItems.value.filter((item) => item.label.toLowerCase().includes(q));
+});
+
+let searchDebounce: ReturnType<typeof setTimeout> | null = null;
+watch(searchQuery, (val) => {
+  if (searchDebounce) clearTimeout(searchDebounce);
+  const q = val.trim().toLowerCase();
+  if (q.length < 2) {
+    searchEntities.value = [];
+    return;
+  }
+  searchDebounce = setTimeout(async () => {
+    searchLoading.value = true;
+    try {
+      const results: Array<{ id: string; group: string; label: string; sub: string; icon: string; to?: string; condoId?: string }> = [];
+
+      // 1. Condominios disponibles (útil para Superadmin y Administradoras multi-edificio)
+      for (const m of auth.memberships) {
+        if ((m.condominium_name || '').toLowerCase().includes(q) || (m.condominium_slug || '').toLowerCase().includes(q)) {
+          results.push({
+            id: `condo-${m.condominium_id}`,
+            group: 'Condominio',
+            label: m.condominium_name || m.condominium_id,
+            sub: `Cambiar a este edificio (${m.role})`,
+            icon: 'lucide:building',
+            condoId: m.condominium_id,
+          });
+        }
+      }
+
+      // 2. Unidades, Personas y Avisos del condominio activo
+      const [unitsRes, peopleRes, noticesRes] = await Promise.all([
+        api.request<{ data: any[] }>('/units', { query: { is_active: true, $limit: 100 } }).catch(() => ({ data: [] })),
+        ['SUPER_ADMIN', 'ADMIN', 'STAFF'].includes(auth.activeRole)
+          ? api.request<{ data: any[] }>('/people', { query: { $limit: 100 } }).catch(() => ({ data: [] }))
+          : Promise.resolve({ data: [] }),
+        api.request<{ data: any[] }>('/announcements', { query: { $limit: 30 } }).catch(() => ({ data: [] })),
+      ]);
+
+      for (const u of (unitsRes.data ?? []).filter((x) => String(x.code || '').toLowerCase().includes(q) || String(x.floor || '').toLowerCase().includes(q)).slice(0, 5)) {
+        results.push({
+          id: `unit-${u.id}`,
+          group: 'Unidad',
+          label: `Unidad ${u.code}`,
+          sub: `Piso ${u.floor || '—'} · Alícuota ${Number(u.aliquot || 0).toFixed(3)}%`,
+          icon: 'lucide:building-2',
+          to: '/app/unidades',
+        });
+      }
+
+      for (const p of (peopleRes.data ?? []).filter((x) => {
+        const name = (x.company_name || `${x.first_name || ''} ${x.last_name || ''}`).toLowerCase();
+        const doc = String(x.document_number || '').toLowerCase();
+        return name.includes(q) || doc.includes(q);
+      }).slice(0, 5)) {
+        results.push({
+          id: `person-${p.id}`,
+          group: p.kind === 'LEGAL' ? 'Figura Jurídica' : 'Persona CRM',
+          label: p.company_name || `${p.first_name || ''} ${p.last_name || ''}`.trim(),
+          sub: `${p.document_type || 'V'}-${p.document_number || '—'} · ${p.is_supplier ? 'Proveedor' : 'Propietario'}`,
+          icon: 'lucide:user',
+          to: '/app/personas',
+        });
+      }
+
+      for (const a of (noticesRes.data ?? []).filter((x) => String(x.title || '').toLowerCase().includes(q)).slice(0, 3)) {
+        results.push({
+          id: `ann-${a.id}`,
+          group: 'Aviso',
+          label: a.title,
+          sub: 'Comunicado oficial del condominio',
+          icon: 'lucide:megaphone',
+          to: '/app/avisos',
+        });
+      }
+
+      searchEntities.value = results;
+    } finally {
+      searchLoading.value = false;
+    }
+  }, 180);
 });
 
 const currentPageTitle = computed(() => {
@@ -52,16 +137,36 @@ function handleKeydown(e: KeyboardEvent) {
     searchOpen.value = false;
     quickMenuOpen.value = false;
     condoMenuOpen.value = false;
+    notifMenuOpen.value = false;
   }
 }
 
-onMounted(() => window.addEventListener('keydown', handleKeydown));
-onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown));
+let notifTimer: ReturnType<typeof setInterval> | null = null;
+onMounted(() => {
+  window.addEventListener('keydown', handleKeydown);
+  auth.syncNotifications();
+  notifTimer = setInterval(() => auth.syncNotifications(), 15000);
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown);
+  if (notifTimer) clearInterval(notifTimer);
+});
 
-async function navigateFromSearch(to: string) {
+async function openNotificationTarget(to: string) {
+  notifMenuOpen.value = false;
+  await navigateTo(to);
+}
+
+async function navigateFromSearch(to?: string, condoId?: string) {
   searchOpen.value = false;
   searchQuery.value = '';
-  await navigateTo(to);
+  searchEntities.value = [];
+  if (condoId) {
+    auth.setActiveCondominium(condoId);
+    toast.info('Condominio activo cambiado', auth.activeCondominium?.condominium_name || condoId);
+    return;
+  }
+  if (to) await navigateTo(to);
 }
 
 function selectCondominium(m: { condominium_id: string; condominium_name?: string }) {
@@ -82,7 +187,7 @@ async function handleLogout() {
     <!-- Backdrop móvil -->
     <div
       v-if="mobileMenuOpen"
-      class="fixed inset-0 z-20 bg-black/30 lg:hidden"
+      class="fixed inset-0 !mt-0 z-20 bg-black/30 lg:hidden"
       @click="mobileMenuOpen = false"
     />
 
@@ -285,6 +390,17 @@ async function handleLogout() {
         </div>
 
         <div class="flex items-center gap-2">
+          <button
+            type="button"
+            data-tooltip="Búsqueda global del sistema: módulos, unidades, propietarios, RIF y edificios (Ctrl + K)"
+            class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors inline-flex items-center gap-1.5 text-xs"
+            @click="searchOpen = true; searchQuery = ''"
+          >
+            <Icon name="lucide:search" class="w-4 h-4" />
+            <span class="hidden xl:inline text-on-surface-variant">Buscar</span>
+            <kbd class="hidden xl:inline px-1 py-0.2 rounded bg-surface-container border border-outline-variant text-[10px] font-mono">⌃K</kbd>
+          </button>
+
           <UiBcvRateTicker />
 
           <button
@@ -296,18 +412,134 @@ async function handleLogout() {
             <Icon :name="colorMode.value === 'dark' ? 'lucide:sun' : 'lucide:moon'" class="w-4 h-4" />
           </button>
 
-          <NuxtLink
-            v-if="isAdmin"
-            to="/app/bandeja"
-            class="relative p-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors"
-            title="Bandeja y notificaciones"
-          >
-            <Icon name="lucide:bell" class="w-4 h-4" />
-            <span
-              v-if="auth.pendingDocumentsCount > 0"
-              class="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-danger ring-2 ring-surface"
-            />
-          </NuxtLink>
+          <div v-if="canSeeNotifications" class="relative">
+            <button
+              type="button"
+              class="relative p-2 rounded-lg text-on-surface-variant hover:bg-surface-container transition-colors inline-flex items-center"
+              title="Centro de notificaciones y Bandeja en tiempo real"
+              @click="notifMenuOpen = !notifMenuOpen; quickMenuOpen = false; if (notifMenuOpen) auth.syncNotifications()"
+            >
+              <Icon name="lucide:bell" class="w-4 h-4" />
+              <span
+                v-if="auth.totalAlertsCount > 0"
+                class="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-danger text-white text-[10px] font-bold flex items-center justify-center ring-2 ring-surface"
+              >
+                {{ auth.totalAlertsCount > 99 ? '99+' : auth.totalAlertsCount }}
+              </span>
+            </button>
+
+            <div
+              v-if="notifMenuOpen"
+              class="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl bg-surface-lowest border border-outline-variant shadow-xl z-50 overflow-hidden text-xs"
+            >
+              <div class="px-3.5 py-2.5 border-b border-outline-variant flex items-center justify-between bg-surface-low/60">
+                <div class="flex items-center gap-2">
+                  <span class="relative flex h-2 w-2">
+                    <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75" />
+                    <span class="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+                  </span>
+                  <span class="font-semibold text-on-surface">Notificaciones en Vivo</span>
+                  <span v-if="auth.notificationsUpdatedAt" class="text-[10px] font-mono text-on-surface-variant">
+                    · {{ auth.notificationsUpdatedAt }}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  class="p-1 rounded hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors"
+                  title="Actualizar ahora"
+                  @click.stop="auth.syncNotifications()"
+                >
+                  <Icon name="lucide:refresh-cw" class="w-3.5 h-3.5" :class="auth.notificationsLoading && 'animate-spin'" />
+                </button>
+              </div>
+
+              <div class="grid grid-cols-3 gap-1.5 p-2.5 border-b border-outline-variant bg-surface-low/30 text-center">
+                <button
+                  type="button"
+                  class="p-1.5 rounded-lg bg-surface-lowest border border-outline-variant hover:border-primary/50 transition-colors"
+                  @click="openNotificationTarget('/app/bandeja?tab=PENDING_REVIEW')"
+                >
+                  <div class="font-mono font-bold text-sm text-primary">{{ auth.pendingDocumentsCount }}</div>
+                  <div class="text-[10px] text-on-surface-variant">Por revisar</div>
+                </button>
+                <button
+                  type="button"
+                  class="p-1.5 rounded-lg bg-surface-lowest border border-outline-variant hover:border-warning/60 transition-colors"
+                  @click="openNotificationTarget('/app/bandeja?tab=QUARANTINED')"
+                >
+                  <div class="font-mono font-bold text-sm text-warning">{{ auth.quarantinedDocumentsCount }}</div>
+                  <div class="text-[10px] text-on-surface-variant">Cuarentena</div>
+                </button>
+                <button
+                  type="button"
+                  class="p-1.5 rounded-lg bg-surface-lowest border border-outline-variant hover:border-primary/50 transition-colors"
+                  @click="openNotificationTarget('/app/finanzas')"
+                >
+                  <div class="font-mono font-bold text-sm text-on-surface">{{ auth.pendingPaymentsCount }}</div>
+                  <div class="text-[10px] text-on-surface-variant">Pagos FIFO</div>
+                </button>
+              </div>
+
+              <div class="max-h-72 overflow-y-auto divide-y divide-outline-variant">
+                <div v-if="!auth.notifications.length" class="p-6 text-center text-on-surface-variant">
+                  Sin alertas ni documentos pendientes en este condominio.
+                </div>
+                <button
+                  v-for="n in auth.notifications"
+                  :key="n.id"
+                  type="button"
+                  class="w-full text-left px-3.5 py-2.5 hover:bg-surface-low transition-colors flex items-start gap-2.5"
+                  @click="openNotificationTarget(n.to)"
+                >
+                  <div
+                    class="mt-0.5 h-6 w-6 rounded-full flex items-center justify-center shrink-0"
+                    :class="
+                      n.kind === 'DOC_QUARANTINE'
+                        ? 'bg-danger/15 text-danger'
+                        : n.kind === 'PAYMENT_REPORTED'
+                          ? 'bg-warning/15 text-warning'
+                          : 'bg-primary/15 text-primary'
+                    "
+                  >
+                    <Icon
+                      :name="
+                        n.kind === 'DOC_QUARANTINE'
+                          ? 'lucide:shield-alert'
+                          : n.kind === 'PAYMENT_REPORTED'
+                            ? 'lucide:wallet'
+                            : n.kind === 'ANNOUNCEMENT'
+                              ? 'lucide:megaphone'
+                              : 'lucide:inbox'
+                      "
+                      class="w-3.5 h-3.5"
+                    />
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="font-semibold text-on-surface truncate">{{ n.title }}</div>
+                    <div class="text-[11px] text-on-surface-variant truncate mt-0.5">{{ n.subtitle }}</div>
+                  </div>
+                </button>
+              </div>
+
+              <div class="px-3.5 py-2 border-t border-outline-variant bg-surface-low/50 flex items-center justify-between">
+                <button
+                  type="button"
+                  class="text-primary font-semibold hover:underline inline-flex items-center gap-1"
+                  @click="openNotificationTarget('/app/bandeja')"
+                >
+                  <span>Abrir Bandeja completa</span>
+                  <Icon name="lucide:arrow-right" class="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  class="text-on-surface-variant hover:text-on-surface"
+                  @click="notifMenuOpen = false"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
+          </div>
 
           <!-- Botón verde '+ Nuevo' solo para Administrador -->
           <div v-if="isAdmin" class="relative">
@@ -379,7 +611,7 @@ async function handleLogout() {
     <!-- Modal de Búsqueda Rápida (⌘ K) -->
     <div
       v-if="searchOpen"
-      class="fixed inset-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-start justify-center pt-20 p-4"
+      class="fixed inset-0 !mt-0 z-50 bg-black/40 backdrop-blur-[1px] flex items-start justify-center pt-20 p-4"
       @click.self="searchOpen = false"
     >
       <div class="w-full max-w-md rounded-xl bg-surface-lowest border border-outline-variant shadow-xl overflow-hidden">
@@ -388,9 +620,10 @@ async function handleLogout() {
           <input
             v-model="searchQuery"
             autofocus
-            placeholder="Ir a módulo..."
+            placeholder="Buscar módulo, unidad (ej. 2-D), propietario, RIF o edificio..."
             class="flex-1 bg-transparent text-sm text-on-surface focus:outline-none"
           />
+          <Icon v-if="searchLoading" name="lucide:loader-2" class="w-3.5 h-3.5 animate-spin text-primary" />
           <button
             type="button"
             class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant"
@@ -399,7 +632,10 @@ async function handleLogout() {
             ESC
           </button>
         </div>
-        <div class="p-2 max-h-64 overflow-y-auto space-y-0.5">
+        <div class="p-2 max-h-80 overflow-y-auto space-y-1">
+          <div v-if="filteredSearchItems.length" class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">
+            Módulos
+          </div>
           <button
             v-for="item in filteredSearchItems"
             :key="item.to"
@@ -407,9 +643,40 @@ async function handleLogout() {
             class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm text-on-surface hover:bg-primary/10 hover:text-primary transition-colors text-left"
             @click="navigateFromSearch(item.to)"
           >
-            <Icon :name="item.icon" class="w-4 h-4" />
+            <Icon :name="item.icon" class="w-4 h-4 shrink-0" />
             <span>{{ item.label }}</span>
           </button>
+
+          <template v-if="searchEntities.length">
+            <div class="px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant border-t border-outline-variant">
+              Resultados en el Sistema ({{ searchEntities.length }})
+            </div>
+            <button
+              v-for="ent in searchEntities"
+              :key="ent.id"
+              type="button"
+              class="w-full flex items-start justify-between gap-2 px-3 py-2 rounded-lg text-left hover:bg-primary/10 transition-colors"
+              @click="navigateFromSearch(ent.to, ent.condoId)"
+            >
+              <div class="flex items-start gap-2.5 min-w-0">
+                <Icon :name="ent.icon" class="w-4 h-4 mt-0.5 text-primary shrink-0" />
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-on-surface truncate">{{ ent.label }}</div>
+                  <div class="text-[11px] text-on-surface-variant truncate">{{ ent.sub }}</div>
+                </div>
+              </div>
+              <span class="shrink-0 text-[10px] px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant">
+                {{ ent.group }}
+              </span>
+            </button>
+          </template>
+
+          <div
+            v-if="!filteredSearchItems.length && !searchEntities.length && !searchLoading"
+            class="p-6 text-center text-xs text-on-surface-variant"
+          >
+            No se encontraron resultados para "{{ searchQuery }}".
+          </div>
         </div>
       </div>
     </div>

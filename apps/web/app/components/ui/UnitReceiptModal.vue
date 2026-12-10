@@ -1,5 +1,5 @@
 <script setup lang="ts">
-const props = defineProps<{ unitId: string | null }>();
+const props = defineProps<{ unitId: string | null; chargeId?: string | null }>();
 const emit = defineEmits<{ close: [] }>();
 
 const api = useApi();
@@ -38,7 +38,7 @@ async function load() {
   if (!props.unitId) return;
   loading.value = true;
   try {
-    receipt.value = await api.request(`/receipts/${props.unitId}`);
+    receipt.value = await api.request(`/receipts/${props.unitId}`, { query: props.chargeId ? { chargeId: props.chargeId } : undefined });
   } catch (err: any) {
     toast.error('Error cargando recibo', err?.data?.message || 'No se pudo generar el recibo.');
     emit('close');
@@ -97,41 +97,137 @@ function exportCsv() {
   if (!receipt.value || !import.meta.client) return;
   const r = receipt.value;
   const cleanDate = formatReceiptDate(r.issueDate);
-  const lines = [
-    `"${r.condominium.name} / RIF: ${r.condominium.taxId}"`,
-    `"DIRECCIÓN: ${r.condominium.address}. ${r.condominium.city}"`,
-    `"RELACIÓN DE GASTOS DE CONDOMINIO","${r.periodLabel}"`,
-    `"${r.condominium.unitLabel}","${r.unit.code}","PERÍODO","${cleanDate}"`,
-    `"PROPIETARIO","${r.unit.ownerName}","C.I. / RIF","${r.unit.ownerDoc}","ALÍCUOTA","${r.unit.aliquotDecimal} (${r.unit.aliquot}%)"`,
-    '',
-    '"N°","DESCRIPCIÓN DE GASTOS COMUNES","MONTO (US$)","MONTO POR ALÍCUOTA (US$)"',
-    ...r.commonExpenses.map(
-      (e: any) => `${e.number},"${e.description}",${e.amount},${e.aliquotAmount}`,
-    ),
-    `"","TOTAL GASTOS COMUNES",${r.subtotalCommonExpenses},${r.subtotalCommonQuota}`,
-    `"","FONDO DE RESERVA (${r.condominium.reservePct}%)",${r.reserveAmount},${r.reserveQuota}`,
-    `"","TOTAL FONDO Y GASTOS COMUNES",${r.totalCommonExpenses},${r.commonQuota}`,
-    '',
-    `"TOTAL A PAGAR (US$)",${r.totalToPayUsd}`,
-    `"EQUIVALENTE EN Bs. (TASA BCV ${r.bcvRate})",${r.totalToPayVes}`,
+  const items = r.commonExpenses ?? [];
+  const reservePctDec = Number(r.condominium.reservePct || 0) / 100;
+
+  // Filas fijas:
+  // Row 1: Título Condominio
+  // Row 2: RIF + Dirección
+  // Row 3: N° Factura + Control
+  // Row 4: Propietario + Unidad
+  // Row 5: Período + Alícuota decimal (Celda D5 usada en fórmulas!)
+  // Row 6: Tasa Oficial BCV (Celda D6 usada en fórmula de Bolívares!)
+  // Row 7: Vacía
+  // Row 8: Encabezado de Tabla (A8..D8)
+  // Row 9..9+N-1: Ítems de gasto común
+  const firstItemRow = 9;
+  const lastItemRow = Math.max(firstItemRow, firstItemRow + items.length - 1);
+  const subRow = lastItemRow + 1;
+  const resRow = lastItemRow + 2;
+  const totCommonRow = lastItemRow + 3;
+  const nonCommonRow = lastItemRow + 4;
+  const payUsdRow = lastItemRow + 5;
+  const payVesRow = lastItemRow + 6;
+
+  const rows: any[] = [
+    [{ v: `${r.condominium.legalName || r.condominium.name} — RELACIÓN DE GASTOS`, s: 'title', colSpan: 4 }],
+    [{ v: `R.I.F.: ${r.condominium.taxId} · ${r.condominium.legalEntityType || ''} · ${r.condominium.address} (${r.condominium.city})`, s: 'subtitle', colSpan: 4 }],
+    [
+      { v: 'N° FACTURA', s: 'metaLabel' },
+      { v: r.invoiceNumber || '—', s: 'metaValue' },
+      { v: 'CONTROL AUDITORÍA', s: 'metaLabel' },
+      { v: r.auditControlCode || '—', s: 'metaValue' },
+    ],
+    [
+      { v: 'PROPIETARIO', s: 'metaLabel' },
+      { v: `${r.unit.ownerName} (${r.unit.ownerDoc})`, s: 'metaValue' },
+      { v: r.condominium.unitLabel || 'UNIDAD', s: 'metaLabel' },
+      { v: r.unit.code, s: 'metaValue' },
+    ],
+    [
+      { v: 'PERÍODO', s: 'metaLabel' },
+      { v: `${r.periodLabel} (${cleanDate})`, s: 'metaValue' },
+      { v: 'FACTOR ALÍCUOTA', s: 'metaLabel' },
+      { v: Number(r.unit.aliquotDecimal || 0), s: 'metaNumber' }, // D5
+    ],
+    [
+      { v: 'CANAL DE PAGO', s: 'metaLabel' },
+      { v: `${r.condominium.bank} · ${r.condominium.accountNumber}`, s: 'metaValue' },
+      { v: 'TASA BCV (Bs./US$)', s: 'metaLabel' },
+      { v: Number(r.bcvRate || 0), s: 'metaRate' }, // D6
+    ],
+    [],
+    [
+      { v: 'N°', s: 'headerCenter' },
+      { v: 'DESCRIPCIÓN DE GASTOS COMUNES', s: 'header' },
+      { v: 'MONTO EDIFICIO (US$)', s: 'headerRight' },
+      { v: 'CUOTA ALÍCUOTA (US$)', s: 'headerRight' },
+    ],
+    ...items.map((e: any, idx: number) => {
+      const rNum = firstItemRow + idx;
+      const zebra = idx % 2 === 1;
+      return [
+        { v: Number(e.number), s: zebra ? 'centerZebra' : 'center' },
+        { v: String(e.description ?? ''), s: zebra ? 'cellZebra' : 'cell' },
+        { v: Number(e.amount || 0), s: zebra ? 'moneyUsdZebra' : 'moneyUsd' },
+        {
+          v: Number(e.aliquotAmount || 0),
+          f: `ROUND(C${rNum}*$D$5,2)`,
+          s: zebra ? 'moneyUsdZebra' : 'moneyUsd',
+        },
+      ];
+    }),
+    [
+      { v: 'SUBTOTAL GASTOS COMUNES', s: 'subtotalLabel', colSpan: 2 },
+      {
+        v: Number(r.subtotalCommonExpenses || 0),
+        f: items.length ? `SUM(C${firstItemRow}:C${lastItemRow})` : undefined,
+        s: 'subtotalUsd',
+      },
+      {
+        v: Number(r.subtotalCommonQuota || 0),
+        f: items.length ? `SUM(D${firstItemRow}:D${lastItemRow})` : undefined,
+        s: 'subtotalUsd',
+      },
+    ],
+    [
+      { v: `FONDO DE RESERVA (${r.condominium.reservePct}%)`, s: 'subtotalLabel', colSpan: 2 },
+      {
+        v: Number(r.reserveAmount || 0),
+        f: `ROUND(C${subRow}*${reservePctDec},2)`,
+        s: 'subtotalUsd',
+      },
+      {
+        v: Number(r.reserveQuota || 0),
+        f: `ROUND(C${resRow}*$D$5,2)`,
+        s: 'subtotalUsd',
+      },
+    ],
+    [
+      { v: 'TOTAL GASTOS COMUNES + RESERVA', s: 'subtotalLabel', colSpan: 2 },
+      { v: Number(r.totalCommonExpenses || 0), f: `C${subRow}+C${resRow}`, s: 'subtotalUsd' },
+      { v: Number(r.commonQuota || 0), f: `D${subRow}+D${resRow}`, s: 'subtotalUsd' },
+    ],
+    [
+      { v: 'CARGOS NO COMUNES / SALDO ANTERIOR', s: 'metaLabel', colSpan: 3 },
+      { v: Number(r.nonCommon?.total || 0), s: 'moneyUsd' },
+    ],
+    [
+      { v: 'TOTAL A PAGAR EN DIVISAS (US$)', s: 'totalNavyLabel', colSpan: 3 },
+      { v: Number(r.totalToPayUsd || 0), f: `D${totCommonRow}+D${nonCommonRow}`, s: 'totalNavyUsd' },
+    ],
+    [
+      { v: 'EQUIVALENTE EN BOLÍVARES A TASA BCV (=US$ * TASA)', s: 'totalNavyLabel', colSpan: 3 },
+      { v: Number(r.totalToPayVes || 0), f: `ROUND(D${payUsdRow}*$D$6,2)`, s: 'totalNavyVes' },
+    ],
   ];
-  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `recibo-${r.unit.code}-${cleanDate}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-  toast.success('Excel / CSV descargado', `Recibo de ${r.unit.code} exportado.`);
+
+  downloadStyledXlsx({
+    filename: `recibo-${r.unit.code}-${cleanDate}.xlsx`,
+    sheetName: `Recibo ${r.unit.code}`,
+    colWidths: [14, 46, 22, 24],
+    rows,
+  });
+  toast.success('Excel (.xlsx) con fórmulas generado', `Recibo ${r.invoiceNumber || r.unit.code} listo con fórmulas dinámicas.`);
 }
 
-watch(() => props.unitId, load, { immediate: true });
+watch(() => [props.unitId, props.chargeId], load, { immediate: true });
 </script>
 
 <template>
   <div
     v-if="unitId"
-    class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4"
+    class="fixed inset-0 !mt-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4"
     @click.self="emit('close')"
   >
     <div
@@ -150,7 +246,7 @@ watch(() => props.unitId, load, { immediate: true });
           <UiAppButton size="sm" variant="secondary" :loading="downloadingPdf" :disabled="!receipt" @click="downloadPdf">
             <span class="inline-flex items-center gap-1.5"><Icon name="lucide:file-down" class="w-4 h-4" /><span>Descargar PDF</span></span>
           </UiAppButton>
-          <UiAppButton size="sm" variant="secondary" :disabled="!receipt" @click="exportCsv">Exportar CSV</UiAppButton>
+          <UiAppButton size="sm" variant="secondary" :disabled="!receipt" @click="exportCsv" data-tooltip="Descargar libro Excel (.xlsx) estilizado con fórmulas dinámicas de alícuota y tasa BCV">Excel (.xlsx)</UiAppButton>
           <button
             type="button"
             class="p-1.5 rounded text-gray-600 hover:text-black hover:bg-gray-200 inline-flex items-center"
@@ -177,7 +273,7 @@ watch(() => props.unitId, load, { immediate: true });
             <img
               :src="receipt.condominium.logoUrl"
               alt=""
-              class="w-72 max-w-[60%] object-contain opacity-[0.09] grayscale"
+              class="w-80 max-w-[65%] -translate-y-6 object-contain opacity-[0.11] grayscale"
             />
           </div>
 
@@ -193,16 +289,36 @@ watch(() => props.unitId, load, { immediate: true });
                 />
                 <div>
                   <div class="font-bold text-sm uppercase text-[#1B3253]">
-                    {{ receipt.condominium.name }}
+                    {{ receipt.condominium.legalName || receipt.condominium.name }}
                   </div>
-                  <div class="font-mono text-[11px] font-semibold">R.I.F.: {{ receipt.condominium.taxId }}</div>
+                  <div class="font-mono text-[11px] font-semibold">
+                    R.I.F.: {{ receipt.condominium.taxId }}
+                    <span v-if="receipt.condominium.legalEntityType" class="font-sans font-normal text-gray-600">
+                      · {{ receipt.condominium.legalEntityType }}
+                    </span>
+                  </div>
                   <div class="text-[11px] text-gray-700">{{ receipt.condominium.address }} · {{ receipt.condominium.city }}</div>
+                  <div v-if="receipt.condominium.registryInfo" class="text-[10px] text-gray-500 mt-0.5">
+                    Protocolización: {{ receipt.condominium.registryInfo }}
+                  </div>
                   <div class="font-bold mt-2 uppercase tracking-wide text-[#1B3253]">
                     RELACIÓN DE GASTOS DE CONDOMINIO
                   </div>
                 </div>
               </div>
-              <div class="w-full sm:w-56 space-y-1.5 shrink-0">
+              <div class="w-full sm:w-64 space-y-1 shrink-0">
+                <div class="grid grid-cols-2 border border-[#1B3253]">
+                  <div class="font-bold px-2 py-1 bg-[#1B3253] text-white border-r border-[#1B3253]">N° FACTURA</div>
+                  <div class="px-2 py-1 text-right font-mono font-bold text-[#1B3253]">
+                    {{ receipt.invoiceNumber || '—' }}
+                  </div>
+                </div>
+                <div v-if="receipt.auditControlCode" class="grid grid-cols-2 border border-gray-700">
+                  <div class="font-bold px-2 py-1 bg-gray-100 border-r border-gray-700 text-[10px]">CONTROL</div>
+                  <div class="px-2 py-1 text-right font-mono text-[10px] text-gray-700">
+                    {{ receipt.auditControlCode }}
+                  </div>
+                </div>
                 <div class="grid grid-cols-2 border border-gray-700">
                   <div class="font-bold px-2 py-1 bg-gray-100 border-r border-gray-700">PERÍODO</div>
                   <div class="px-2 py-1 text-right font-mono">{{ formattedIssueDate }}</div>

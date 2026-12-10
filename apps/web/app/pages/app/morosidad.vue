@@ -133,32 +133,77 @@ async function loadEmails() {
 
 function exportDelinquencyExcel() {
   if (!import.meta.client) return;
-  const header = ["Unidad", "Propietario", "C.I./RIF", "Correo", "Tramo", "Dias Mora", "Recibos Vencidos", "Saldo US$", "Equivalente Bs. (BCV)"];
-  const csvRows = filteredRows.value.map((r) => [
-    r.unitCode,
-    r.ownerName,
-    r.ownerDoc,
-    r.ownerEmail || "",
-    bucketLabel(r.agingBucket),
-    r.daysOverdue,
-    r.overdueChargesCount,
-    r.totalDueUsd,
-    r.totalDueVes,
-  ]);
-  const lines = [
-    `"REPORTE DE MOROSIDAD Y CUENTAS POR COBRAR","Tasa BCV: ${bcvRate.value.toFixed(4)} Bs./US$"`,
-    "",
-    header.map((h) => `"${h}"`).join(","),
-    ...csvRows.map((row) => row.map((v) => `"${String(v).replace(/"/g, "''")}"`).join(",")),
+  const today = new Date().toISOString().slice(0, 10);
+  const condoName = auth.activeCondominium?.condominium_name || 'Condominio';
+  const list = filteredRows.value;
+  const firstDataRow = 6;
+  const lastDataRow = Math.max(firstDataRow, firstDataRow + list.length - 1);
+
+  const rows: any[] = [
+    [{ v: `${condoName} — REPORTE DE MOROSIDAD Y CUENTAS POR COBRAR`, s: 'title', colSpan: 9 }],
+    [{ v: `Emitido: ${today} · Unidades listadas: ${list.length} · Índice de mora: ${kpis.value.delinquencyRatePct}%`, s: 'subtitle', colSpan: 9 }],
+    [
+      { v: 'TASA BCV (Bs./US$)', s: 'metaLabel', colSpan: 2 },
+      { v: Number(bcvRate.value || 0), s: 'metaRate' }, // C3 usada en fórmula Bs.
+      { v: 'UNIDADES EN MORA', s: 'metaLabel', colSpan: 2 },
+      { v: `${kpis.value.delinquentUnitsCount} / ${kpis.value.totalUnits}`, s: 'metaValue' },
+      { v: 'REPORTE N°', s: 'metaLabel', colSpan: 2 },
+      { v: `MOR-${today.slice(0, 4)}-${today.slice(5, 7)}${today.slice(8, 10)}`, s: 'metaValue' },
+    ],
+    [],
+    [
+      { v: 'UNIDAD', s: 'headerCenter' },
+      { v: 'PROPIETARIO / RAZÓN SOCIAL', s: 'header' },
+      { v: 'C.I. / R.I.F.', s: 'headerCenter' },
+      { v: 'CORREO', s: 'header' },
+      { v: 'ESTADO', s: 'headerCenter' },
+      { v: 'DÍAS MORA', s: 'headerRight' },
+      { v: 'RECIBOS VENC.', s: 'headerRight' },
+      { v: 'SALDO (US$)', s: 'headerRight' },
+      { v: 'EQUIVALENTE (Bs. BCV)', s: 'headerRight' },
+    ],
+    ...list.map((r, idx) => {
+      const rNum = firstDataRow + idx;
+      const zebra = idx % 2 === 1;
+      const isOk = r.agingBucket === 'CURRENT';
+      return [
+        { v: String(r.unitCode || ''), s: zebra ? 'centerZebra' : 'center' },
+        { v: String(r.ownerName || ''), s: zebra ? 'cellZebra' : 'cell' },
+        { v: String(r.ownerDoc || ''), s: zebra ? 'centerZebra' : 'center' },
+        { v: String(r.ownerEmail || '—'), s: zebra ? 'cellZebra' : 'cell' },
+        { v: bucketLabel(r.agingBucket), s: isOk ? 'statusGood' : 'statusBad' },
+        { v: Number(r.daysOverdue || 0), s: zebra ? 'centerZebra' : 'center' },
+        { v: Number(r.overdueChargesCount || 0), s: zebra ? 'centerZebra' : 'center' },
+        { v: Number(r.totalDueUsd || 0), s: zebra ? 'moneyUsdZebra' : 'moneyUsd' },
+        {
+          v: Number(r.totalDueVes || 0),
+          f: `ROUND(H${rNum}*$C$3,2)`,
+          s: zebra ? 'moneyVesZebra' : 'moneyVes',
+        },
+      ];
+    }),
+    [
+      { v: 'TOTAL CARTERA LISTADA (FÓRMULA AUTOMÁTICA)', s: 'totalNavyLabel', colSpan: 7 },
+      {
+        v: list.reduce((a, x) => a + Number(x.totalDueUsd || 0), 0),
+        f: list.length ? `SUM(H${firstDataRow}:H${lastDataRow})` : undefined,
+        s: 'totalNavyUsd',
+      },
+      {
+        v: list.reduce((a, x) => a + Number(x.totalDueVes || 0), 0),
+        f: list.length ? `SUM(I${firstDataRow}:I${lastDataRow})` : undefined,
+        s: 'totalNavyVes',
+      },
+    ],
   ];
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `morosidad-${new Date().toISOString().slice(0, 10)}.csv`;
-  a.click();
-  URL.revokeObjectURL(url);
-  toast.success("Excel / CSV exportado", `${filteredRows.value.length} unidades incluidas con tasa BCV ${bcvRate.value.toFixed(4)}.`);
+
+  downloadStyledXlsx({
+    filename: `morosidad-${today}.xlsx`,
+    sheetName: 'Cartera Morosidad',
+    colWidths: [12, 30, 16, 26, 15, 13, 15, 18, 22],
+    rows,
+  });
+  toast.success('Excel (.xlsx) con fórmulas exportado', `${list.length} unidades con fórmulas SUM y conversión BCV en vivo.`);
 }
 
 async function exportDelinquencyPdf() {
@@ -313,10 +358,10 @@ onMounted(loadDelinquency);
         </p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <UiAppButton variant="secondary" size="sm" @click="exportDelinquencyExcel">
-          <span class="inline-flex items-center gap-1.5"><Icon name="lucide:file-spreadsheet" class="w-4 h-4" /><span>Excel</span></span>
+        <UiAppButton variant="secondary" size="sm" data-tooltip="Descargar cartera de morosidad en formato Excel / CSV con tasa BCV" @click="exportDelinquencyExcel">
+          <span class="inline-flex items-center gap-1.5"><Icon name="lucide:file-spreadsheet" class="w-4 h-4" /><span>Excel (.xlsx)</span></span>
         </UiAppButton>
-        <UiAppButton variant="secondary" size="sm" @click="exportDelinquencyPdf">
+        <UiAppButton variant="secondary" size="sm" data-tooltip="Generar reporte institucional de morosidad en PDF tamaño Carta con marca de agua" @click="exportDelinquencyPdf">
           <span class="inline-flex items-center gap-1.5"><Icon name="lucide:file-text" class="w-4 h-4" /><span>PDF</span></span>
         </UiAppButton>
         <UiAppButton
@@ -329,7 +374,7 @@ onMounted(loadDelinquency);
         >
           <span class="inline-flex items-center gap-1.5"><Icon name="lucide:calendar-check" class="w-4 h-4" /><span>Guardar corte mensual</span></span>
         </UiAppButton>
-        <UiAppButton v-if="isAdmin" size="sm" :loading="savingAction" @click="notifyBulkDelinquent">
+        <UiAppButton v-if="isAdmin" size="sm" :loading="savingAction" data-tooltip="Enviar recordatorio formal de pago por correo a todas las unidades con cuotas vencidas" @click="notifyBulkDelinquent">
           <span class="inline-flex items-center gap-1.5"><Icon name="lucide:mail" class="w-4 h-4" /><span>Enviar aviso a morosos</span></span>
         </UiAppButton>
       </div>
@@ -461,11 +506,12 @@ onMounted(loadDelinquency);
               <td class="px-4 py-3 text-right font-mono font-semibold">US$ {{ r.totalDueUsd }}</td>
               <td class="px-4 py-3 text-right font-mono text-on-surface-variant">Bs. {{ r.totalDueVes }}</td>
               <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                <UiAppButton size="sm" variant="secondary" @click="openUnitDetail(r.unitId)">Histórico</UiAppButton>
-                <UiAppButton size="sm" variant="ghost" @click="receiptUnitId = r.unitId">Recibo</UiAppButton>
+                <UiAppButton size="sm" variant="secondary" data-tooltip="Ver bitácora de cobro, promesas de pago y evolución mensual de esta unidad" @click="openUnitDetail(r.unitId)">Histórico</UiAppButton>
+                <UiAppButton size="sm" variant="ghost" data-tooltip="Abrir recibo oficial de condominio en PDF / CSV" @click="receiptUnitId = r.unitId">Recibo</UiAppButton>
                 <UiAppButton
                   v-if="isAdmin && Number(r.totalDueUsd) > 0"
                   size="sm"
+                  data-tooltip="Enviar aviso individual de morosidad por correo al propietario"
                   @click="notifyUnit(r.unitId, r.unitCode)"
                 >
                   <span class="inline-flex items-center gap-1"><Icon name="lucide:mail" class="w-3.5 h-3.5" /><span>Aviso</span></span>
@@ -553,7 +599,7 @@ onMounted(loadDelinquency);
     </div>
 
     <!-- MODAL DE HISTÓRICO POR APARTAMENTO -->
-    <div v-if="detailOpen" class="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4" @click.self="detailOpen = false">
+    <div v-if="detailOpen" class="fixed inset-0 !mt-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4" @click.self="detailOpen = false">
       <div class="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-lg bg-surface-lowest dark:bg-surface-container border border-outline-variant shadow-xl overflow-hidden">
         <div class="px-5 py-4 border-b border-outline-variant flex items-center justify-between">
           <div>

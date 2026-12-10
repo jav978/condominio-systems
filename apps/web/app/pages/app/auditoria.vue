@@ -149,7 +149,7 @@ onMounted(load);
     <!-- Modal de inspección Antes vs. Después (Solo lectura) -->
     <div
       v-if="selectedLog"
-      class="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+      class="fixed inset-0 !mt-0 z-50 bg-black/50 flex items-center justify-center p-4"
       @click.self="selectedLog = null"
     >
       <div class="w-full max-w-2xl rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4 shadow-xl">

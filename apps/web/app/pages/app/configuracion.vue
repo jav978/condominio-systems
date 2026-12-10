@@ -10,9 +10,11 @@ const toast = useToastStore();
 const loading = ref(true);
 const savingBank = ref(false);
 const savingBranding = ref(false);
+const savingLegal = ref(false);
 
 const bankSettingId = ref<string | null>(null);
 const brandingSettingId = ref<string | null>(null);
+const legalSettingId = ref<string | null>(null);
 
 const isAdmin = computed(() => ['SUPER_ADMIN', 'ADMIN'].includes(auth.activeRole));
 
@@ -35,6 +37,18 @@ const bankForm = reactive({
   // Efectivo en Divisas (US$)
   cashUsdEnabled: true,
   cashUsdNotes: 'Recepción de divisas en efectivo en oficina de administración (con emisión de recibo de caja).',
+});
+
+const legalForm = reactive({
+  entityType: 'JUNTA_CONDOMINIO',
+  legalName: '',
+  taxId: '',
+  representativeName: '',
+  representativeDoc: '',
+  registryOffice: '',
+  registryTomo: '',
+  registryFolio: '',
+  registryDate: '',
 });
 
 const brandingForm = reactive({
@@ -68,13 +82,23 @@ async function load() {
       const v = typeof brandRow.value === 'string' ? JSON.parse(brandRow.value) : (brandRow.value ?? {});
       Object.assign(brandingForm, v);
     }
+
+    const legalRow = list.find((s) => s.key === 'legal_entity');
+    if (legalRow) {
+      legalSettingId.value = legalRow.id;
+      const v = typeof legalRow.value === 'string' ? JSON.parse(legalRow.value) : (legalRow.value ?? {});
+      Object.assign(legalForm, v);
+    } else {
+      legalForm.legalName = bankForm.beneficiary || auth.activeCondominium?.condominium_name || '';
+      legalForm.taxId = bankForm.taxId || '';
+    }
   } finally {
     loading.value = false;
   }
 }
 
 async function saveSetting(
-  key: 'bank_account' | 'branding',
+  key: 'bank_account' | 'branding' | 'legal_entity',
   idRef: Ref<string | null>,
   valueObj: Record<string, any>,
   savingRef: Ref<boolean>,
@@ -110,6 +134,10 @@ function saveBranding() {
   return saveSetting('branding', brandingSettingId, { ...brandingForm }, savingBranding, 'Membrete guardado');
 }
 
+function saveLegalEntity() {
+  return saveSetting('legal_entity', legalSettingId, { ...legalForm }, savingLegal, 'Figura jurídica guardada');
+}
+
 onMounted(load);
 </script>
 
@@ -127,6 +155,85 @@ onMounted(load);
     </div>
 
     <div v-else class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Tarjeta superior completa: Figura Jurídica y Protocolización del Condominio / Edificio / Torre de Oficinas -->
+      <form
+        class="lg:col-span-12 rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-4"
+        @submit.prevent="saveLegalEntity"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-outline-variant pb-3">
+          <div class="flex items-center gap-2.5">
+            <div class="h-9 w-9 rounded-full bg-primary/10 text-primary flex items-center justify-center">
+              <Icon name="lucide:scale" class="w-4 h-4" />
+            </div>
+            <div>
+              <h2 class="text-base font-semibold text-on-surface">Figura Jurídica y Protocolización del Edificio / Oficina</h2>
+              <p class="text-xs text-on-surface-variant">
+                Datos legales para recibos correlativos auditables, asambleas y solvencias (Ley de Propiedad Horizontal).
+              </p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-full text-[11px] font-mono bg-primary/10 text-primary border border-primary/20">
+            Correlativo anual protegido: FAC / REC / GST / PAG-{{ new Date().getFullYear() }}-XXXXXX
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Tipo de Figura Jurídica</label>
+            <select v-model="legalForm.entityType" :disabled="!isAdmin" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface">
+              <option value="JUNTA_CONDOMINIO">Junta de Condominio (L.P.H.)</option>
+              <option value="ASOCIACION_CIVIL">Asociación Civil sin Fines de Lucro</option>
+              <option value="SOCIEDAD_MERCANTIL">Administradora / Sociedad Mercantil (C.A.)</option>
+              <option value="COMUNIDAD_COPROPIETARIOS">Comunidad de Copropietarios</option>
+            </select>
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Razón Social / Denominación Legal</label>
+            <input v-model="legalForm.legalName" :disabled="!isAdmin" placeholder="ej. JUNTA DE CONDOMINIO EDIFICIO RESIDENCIAS ARACAY" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">R.I.F. Jurídico (SENIAT)</label>
+            <input v-model="legalForm.taxId" :disabled="!isAdmin" placeholder="J-00319467-0" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono text-on-surface" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Representante Legal / Pdte. Junta</label>
+            <input v-model="legalForm.representativeName" :disabled="!isAdmin" placeholder="Nombre y Apellido" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">C.I. / R.I.F. Representante</label>
+            <input v-model="legalForm.representativeDoc" :disabled="!isAdmin" placeholder="V-12.345.678" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm font-mono text-on-surface" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-on-surface-variant mb-1">Oficina de Registro Inmobiliario</label>
+            <input v-model="legalForm.registryOffice" :disabled="!isAdmin" placeholder="ej. Registro Público Municipio Chacao" class="w-full rounded-lg border border-outline-variant bg-surface-low px-3 py-2 text-sm text-on-surface" />
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Tomo</label>
+              <input v-model="legalForm.registryTomo" :disabled="!isAdmin" placeholder="14" class="w-full rounded-lg border border-outline-variant bg-surface-low px-2.5 py-2 text-sm font-mono text-on-surface" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Folio</label>
+              <input v-model="legalForm.registryFolio" :disabled="!isAdmin" placeholder="82" class="w-full rounded-lg border border-outline-variant bg-surface-low px-2.5 py-2 text-sm font-mono text-on-surface" />
+            </div>
+            <div>
+              <label class="block text-xs font-medium text-on-surface-variant mb-1">Fecha</label>
+              <input v-model="legalForm.registryDate" type="date" :disabled="!isAdmin" class="w-full rounded-lg border border-outline-variant bg-surface-low px-2 py-2 text-xs font-mono text-on-surface" />
+            </div>
+          </div>
+        </div>
+
+        <div v-if="isAdmin" class="flex justify-end pt-1">
+          <UiAppButton type="submit" size="sm" :loading="savingLegal">
+            <span class="inline-flex items-center gap-1.5">
+              <Icon name="lucide:save" class="w-4 h-4" />
+              <span>Guardar figura jurídica</span>
+            </span>
+          </UiAppButton>
+        </div>
+      </form>
+
       <!-- Columna izquierda (8 cols): Datos Bancarios, Pago Móvil, Efectivo US$ y Reglas -->
       <form
         class="lg:col-span-8 rounded-xl bg-surface-lowest border border-outline-variant p-6 space-y-6"
