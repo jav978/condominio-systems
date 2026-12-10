@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { APP_VERSION_TAG } from '@condo/shared';
 import { feathers } from '@feathersjs/feathers';
 import { koa, rest, bodyParser, errorHandler, parseAuthentication } from '@feathersjs/koa';
 import socketio from '@feathersjs/socketio';
@@ -127,7 +128,7 @@ export function createApp() {
   app.use(async (ctx, next) => {
     if (ctx.path === '/' && ctx.method === 'GET') {
       ctx.status = 200;
-      ctx.body = { status: 'ok', service: 'condominio-api', docs: '/docs', health: '/health' };
+      ctx.body = { status: 'ok', service: 'condominio-api', version: APP_VERSION_TAG, docs: '/docs', health: '/health' };
       return;
     }
     if (ctx.path === '/health' && ctx.method === 'GET') {

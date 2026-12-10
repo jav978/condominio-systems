@@ -304,7 +304,7 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="min-h-screen bg-surface text-on-surface">
+  <div class="min-h-screen flex flex-col bg-surface text-on-surface">
     <!-- Header limpio con Campana de Notificaciones al lado del modo oscuro -->
     <header class="h-16 sticky top-0 z-20 bg-surface-lowest/95 backdrop-blur border-b border-outline-variant px-4 lg:px-6 flex items-center justify-between gap-3">
       <div class="flex items-center gap-3 min-w-0">
@@ -315,8 +315,11 @@ onMounted(() => {
           class="h-10 w-10 rounded-lg object-contain bg-white p-0.5 border border-outline-variant shrink-0"
         />
         <div class="min-w-0">
-          <div class="font-display font-bold text-sm sm:text-base text-primary truncate">
-            Portal del Propietario
+          <div class="flex items-center gap-2">
+            <span class="font-display font-bold text-sm sm:text-base text-primary truncate">
+              Portal del Propietario
+            </span>
+            <UiAppVersionBadge class="hidden sm:inline-flex" />
           </div>
           <div class="text-xs text-on-surface-variant truncate">
             {{ auth.activeCondominium?.condominium_name || 'Condominio' }} · {{ auth.fullName }}
@@ -423,7 +426,7 @@ onMounted(() => {
       </div>
     </header>
 
-    <main class="max-w-[1440px] w-full mx-auto px-4 lg:px-8 py-6 space-y-6">
+    <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 lg:px-8 py-6 space-y-6">
       <!-- Resumen superior dual US$ / Bs. + Botón Reportar Pago -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="rounded-xl bg-surface-lowest border border-outline-variant p-5 flex items-center justify-between">
@@ -624,6 +627,15 @@ onMounted(() => {
         />
       </div>
     </main>
+
+    <footer class="border-t border-outline-variant px-4 lg:px-8 py-3 text-[11px] text-on-surface-variant flex flex-wrap items-center justify-between gap-2">
+      <div>
+        © {{ new Date().getFullYear() }} <strong class="text-on-surface">CondominioSystems</strong> · Portal del Propietario.
+      </div>
+      <div class="flex items-center gap-3">
+        <UiAppVersionBadge show-commit />
+      </div>
+    </footer>
 
     <!-- Modal de Detalle de Cuota / Recibo -->
     <div

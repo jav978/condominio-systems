@@ -91,9 +91,12 @@ async function submitForgot() {
             class="h-14 w-14 rounded-md object-contain bg-white p-1 border border-outline-variant shrink-0"
           />
           <div>
-            <span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-primary/10 text-primary">
-              CondominioSystems
-            </span>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <span class="inline-block px-2 py-0.5 rounded-full text-[11px] font-semibold bg-primary/10 text-primary">
+                CondominioSystems
+              </span>
+              <UiAppVersionBadge />
+            </div>
             <h1 class="mt-1 font-display text-xl font-bold text-on-surface leading-tight">
               Edificio Residencias Aracay
             </h1>

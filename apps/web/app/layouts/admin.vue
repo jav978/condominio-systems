@@ -320,17 +320,18 @@ async function handleLogout() {
 
       <!-- Enlaces secundarios y perfil de usuario -->
       <div class="p-2.5 border-t border-outline-variant space-y-2">
-        <div class="space-y-0.5 pb-1">
+        <div class="flex items-center justify-between gap-1.5 pb-1">
           <a
             href="/ayuda/"
             target="_blank"
             rel="noopener"
             :title="sidebarCollapsed ? 'Manual de Usuario y Ayuda' : undefined"
-            class="flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-on-surface-variant hover:bg-surface-container/70 hover:text-on-surface"
+            class="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-xs text-on-surface-variant hover:bg-surface-container/70 hover:text-on-surface"
           >
             <Icon name="lucide:life-buoy" class="w-3.5 h-3.5 shrink-0" />
-            <span v-if="!sidebarCollapsed">Manual y Ayuda</span>
+            <span v-if="!sidebarCollapsed" class="truncate">Manual y Ayuda</span>
           </a>
+          <UiAppVersionBadge v-if="!sidebarCollapsed" />
         </div>
 
         <div class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-container/70">
@@ -600,6 +601,7 @@ async function handleLogout() {
           © {{ new Date().getFullYear() }} <strong class="text-on-surface">CondominioSystems</strong> · Todos los derechos reservados.
         </div>
         <div class="flex items-center gap-3">
+          <UiAppVersionBadge show-commit />
           <a href="https://github.com/jav978/condominio-systems" target="_blank" rel="noopener" class="inline-flex items-center gap-1 hover:text-primary transition-colors">
             <Icon name="lucide:github" class="w-3.5 h-3.5" />
             <span>github.com/jav978</span>

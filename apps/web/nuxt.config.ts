@@ -1,3 +1,26 @@
+import { execSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const rootPkg = require('../../package.json') as { version?: string };
+
+function resolveBuildCommit(): string {
+  if (process.env.VERCEL_GIT_COMMIT_SHA) {
+    return process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7);
+  }
+  try {
+    return execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] })
+      .toString()
+      .trim();
+  } catch {
+    return '';
+  }
+}
+
+const rawVersion = (process.env.NUXT_PUBLIC_APP_VERSION || rootPkg.version || '0.1.1-alpha').trim();
+const resolvedVersionTag = rawVersion.startsWith('v') ? rawVersion : `v${rawVersion}`;
+const resolvedCommitSha = resolveBuildCommit();
+
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
   devtools: { enabled: true },
@@ -37,6 +60,8 @@ export default defineNuxtConfig({
 
   runtimeConfig: {
     public: {
+      appVersion: resolvedVersionTag,
+      appCommit: resolvedCommitSha,
       apiUrl: process.env.NUXT_PUBLIC_API_URL || '/api',
       wsUrl: process.env.NUXT_PUBLIC_WS_URL || 'ws://localhost:3040',
       showDemoAccounts:

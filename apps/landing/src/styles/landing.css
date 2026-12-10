@@ -705,3 +705,23 @@ a {
     padding: 32px 24px;
   }
 }
+
+.version-inline {
+  font-family: 'Red Hat Mono', monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--emerald-dark);
+}
+
+.version-pill {
+  display: inline-flex;
+  align-items: center;
+  font-family: 'Red Hat Mono', monospace;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
