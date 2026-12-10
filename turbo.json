@@ -1,20 +1,47 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalPassThroughEnv": [
+    "CI",
+    "NUXT_TELEMETRY_DISABLED",
+    "ASTRO_TELEMETRY_DISABLED",
+    "XDG_CONFIG_HOME"
+  ],
   "tasks": {
     "build": {
-      "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".output/**", ".nuxt/**"]
+      "dependsOn": [
+        "^build"
+      ],
+      "env": [
+        "VERCEL",
+        "NODE_ENV",
+        "PUBLIC_APP_URL",
+        "INTERNAL_API_URL",
+        "NUXT_PUBLIC_API_URL",
+        "NUXT_PUBLIC_WS_URL",
+        "NUXT_PUBLIC_DOCS_URL",
+        "NUXT_PUBLIC_SHOW_DEMO_ACCOUNTS"
+      ],
+      "outputs": [
+        "dist/**",
+        ".output/**",
+        ".nuxt/**",
+        "../web/public/ayuda/**"
+      ]
     },
     "dev": {
       "cache": false,
       "persistent": true
     },
     "typecheck": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     },
     "lint": {},
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": [
+        "^build"
+      ]
     }
   }
 }

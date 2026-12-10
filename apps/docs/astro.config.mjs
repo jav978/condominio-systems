@@ -3,7 +3,7 @@ import starlight from '@astrojs/starlight';
 
 export default defineConfig({
   base: '/ayuda',
-  outDir: '../web/public/ayuda',
+  outDir: process.env.VERCEL ? './dist' : '../web/public/ayuda',
   server: { port: 4322 },
   integrations: [
     starlight({

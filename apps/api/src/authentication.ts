@@ -166,8 +166,8 @@ class CondoLocalStrategy extends LocalStrategy {
 
     // Ejecutar actualización de sesión, limpieza de rate-limit y auditoría en paralelo (1 solo RTT)
     await Promise.all([
-      redis?.del(rateKey).catch(() => {}),
-      redis?.set(`session:active:${user.id}`, sessionId, 'EX', 7 * 24 * 60 * 60).catch(() => {}),
+      Promise.resolve().then(() => redis?.del?.(rateKey)).catch(() => {}),
+      Promise.resolve().then(() => redis?.set?.(`session:active:${user.id}`, sessionId, 'EX', 7 * 24 * 60 * 60)).catch(() => {}),
       db('users').where({ id: user.id }).update({
         failed_login_count: 0,
         locked_until: null,

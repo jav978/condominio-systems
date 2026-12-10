@@ -55,6 +55,7 @@ describe('Auth Login E2E (mocked DB)', () => {
       incr: async () => 1,
       expire: async () => 1,
       del: async () => 1,
+      set: async () => 'OK',
     };
 
     app.set('db', mockDb);

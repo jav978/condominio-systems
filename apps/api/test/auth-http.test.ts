@@ -56,6 +56,7 @@ describe('Auth HTTP E2E', () => {
       incr: async () => 1,
       expire: async () => 1,
       del: async () => 1,
+      set: async () => 'OK',
     });
 
     const server = await app.listen(0);
